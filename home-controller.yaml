@@ -6,10 +6,10 @@
 # Relays: PCA9557 I2C expander @ 0x1A -> ULN2003 (IO1..IO6). Same board/
 # pinout as pump-monitor / pump-controller.
 #
-# Upload:  ./upload.sh <this-board-ip> home-controller.yaml
-# First flash over USB: ./upload.sh /dev/cu.usbmodemXXXX home-controller.yaml
-# Always pass this board's address: upload.sh's default (DEVICE_IP in
-# secrets.h) is the pump-monitor board, and it injects secrets from secrets.h.
+# Upload:  ./upload.sh home-controller.yaml
+#          (targets DEVICE_IP_HOME_CONTROLLER from secrets.h;
+#           DRY_RUN=1 ./upload.sh home-controller.yaml prints the target)
+# First flash over USB: ./upload.sh home-controller.yaml /dev/cu.usbmodemXXXX
 
 substitutions:
   # Lawn zone-transition gap. An auto-advance transition costs ONE gap, so a

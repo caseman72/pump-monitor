@@ -9,8 +9,9 @@ Runs the query over ssh; HA's DB is opened read-only (WAL is still read, so
 the newest samples are included). Nothing is written on the HA host.
 """
 import subprocess, sys, json, datetime as dt
+from zoneinfo import ZoneInfo
 
-TZ = dt.timezone(dt.timedelta(hours=-7))  # PDT; adjust to -8 in standard time
+TZ = ZoneInfo('America/Los_Angeles')  # PST/PDT picked per timestamp
 now = dt.datetime.now(TZ)
 start = dt.datetime.strptime(sys.argv[1], '%Y-%m-%d %H:%M').replace(tzinfo=TZ) if len(sys.argv) > 1 else now - dt.timedelta(hours=12)
 end = dt.datetime.strptime(sys.argv[2], '%Y-%m-%d %H:%M').replace(tzinfo=TZ) if len(sys.argv) > 2 else now
