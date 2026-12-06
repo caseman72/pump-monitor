@@ -177,7 +177,7 @@ switch:
   # ---- Two modes: Auto and Hand ----
   # Auto = the sprinkler: the main switch (schedule; on = full cycle, off =
   #   stop) and Run Zone N (one zone). Timed.
-  # Hand = the "Home Lawn Zone N" switches below: open/close the solenoid
+  # Hand = the "Home Lawn Zone N Manual" switches below: open/close the solenoid
   #   directly, no timer, any number at once (blowout: open 2, close 1).
   #   Each switch SHOWS the valve (open by Auto or by Hand); off on a zone
   #   Auto opened stops Auto. "open by hand" is the hidden Zone N Hand.
@@ -277,7 +277,7 @@ switch:
       - lambda: global_preferences->sync();
   - platform: template   # the control: shows the valve, Auto or Hand
     id: lawn_zone1
-    name: "Home Lawn Zone 1"
+    name: "Home Lawn Zone 1 Manual"
     icon: "mdi:valve"
     restore_mode: DISABLED   # never act at boot: turn_off would close a hand zone
     lambda: 'return id(rel_lawn1).state;'
@@ -321,7 +321,7 @@ switch:
       - lambda: global_preferences->sync();
   - platform: template   # the control: shows the valve, Auto or Hand
     id: lawn_zone2
-    name: "Home Lawn Zone 2"
+    name: "Home Lawn Zone 2 Manual"
     icon: "mdi:valve"
     restore_mode: DISABLED   # never act at boot: turn_off would close a hand zone
     lambda: 'return id(rel_lawn2).state;'
@@ -365,7 +365,7 @@ switch:
       - lambda: global_preferences->sync();
   - platform: template   # the control: shows the valve, Auto or Hand
     id: lawn_zone3
-    name: "Home Lawn Zone 3"
+    name: "Home Lawn Zone 3 Manual"
     icon: "mdi:valve"
     restore_mode: DISABLED   # never act at boot: turn_off would close a hand zone
     lambda: 'return id(rel_lawn3).state;'
@@ -409,7 +409,7 @@ switch:
       - lambda: global_preferences->sync();
   - platform: template   # the control: shows the valve, Auto or Hand
     id: lawn_zone4
-    name: "Home Lawn Zone 4"
+    name: "Home Lawn Zone 4 Manual"
     icon: "mdi:valve"
     restore_mode: DISABLED   # never act at boot: turn_off would close a hand zone
     lambda: 'return id(rel_lawn4).state;'
@@ -578,7 +578,7 @@ sprinkler:
   # --- Home-house lawn: gap between zones (off, then on) ---
   - id: lawn_controller
     main_switch:
-      name: "Home Lawn"
+      name: "Home Lawn All Zones"
       id: lawn_main
     auto_advance_switch:
       name: "Home Lawn Auto Advance"
@@ -593,8 +593,8 @@ sprinkler:
     valve_open_delay: ${lawn_open_delay}s
     next_prev_ignore_disabled: true   # once skipped, Next won't come back to it
     valves:
-      - valve_switch:   # internal; "Home Lawn Zone 1" is the hand switch
-          name: "Home Lawn Zone 1 Auto"
+      - valve_switch:   # internal; "Home Lawn Zone 1 Manual" is the valve switch
+          name: "Home Lawn Zone 1 Timed"
           internal: true
         run_duration_number:
           name: "Home Lawn Zone 1 Duration"
@@ -610,8 +610,8 @@ sprinkler:
           device_class: switch
           restore_mode: ALWAYS_ON   # a Next-skip is per-cycle; never boot with a zone parked off
         valve_switch_id: lawn_valve1   # gated by Manual
-      - valve_switch:   # internal; "Home Lawn Zone 2" is the hand switch
-          name: "Home Lawn Zone 2 Auto"
+      - valve_switch:   # internal; "Home Lawn Zone 2 Manual" is the valve switch
+          name: "Home Lawn Zone 2 Timed"
           internal: true
         run_duration_number:
           name: "Home Lawn Zone 2 Duration"
@@ -627,8 +627,8 @@ sprinkler:
           device_class: switch
           restore_mode: ALWAYS_ON   # a Next-skip is per-cycle; never boot with a zone parked off
         valve_switch_id: lawn_valve2   # gated by Manual
-      - valve_switch:   # internal; "Home Lawn Zone 3" is the hand switch
-          name: "Home Lawn Zone 3 Auto"
+      - valve_switch:   # internal; "Home Lawn Zone 3 Manual" is the valve switch
+          name: "Home Lawn Zone 3 Timed"
           internal: true
         run_duration_number:
           name: "Home Lawn Zone 3 Duration"
@@ -644,8 +644,8 @@ sprinkler:
           device_class: switch
           restore_mode: ALWAYS_ON   # a Next-skip is per-cycle; never boot with a zone parked off
         valve_switch_id: lawn_valve3   # gated by Manual
-      - valve_switch:   # internal; "Home Lawn Zone 4" is the hand switch
-          name: "Home Lawn Zone 4 Auto"
+      - valve_switch:   # internal; "Home Lawn Zone 4 Manual" is the valve switch
+          name: "Home Lawn Zone 4 Timed"
           internal: true
         run_duration_number:
           name: "Home Lawn Zone 4 Duration"
@@ -707,7 +707,7 @@ sensor:
   # 0, not NAN, so HA gauges/templates never have to guard against "unknown".
   # Internal accounting is seconds; reported in minutes to match the durations.
   - platform: template
-    name: "Home Lawn Zone Remaining"
+    name: "Zone Remaining"
     unit_of_measurement: min
     accuracy_decimals: 1
     icon: "mdi:timer-sand"
@@ -717,7 +717,7 @@ sensor:
       if (!t.has_value()) return 0.0f;
       return t.value() / 60.0f;
   - platform: template
-    name: "Home Lawn Zone Elapsed"
+    name: "Zone Elapsed"
     unit_of_measurement: min
     accuracy_decimals: 1
     icon: "mdi:timer-outline"
@@ -725,7 +725,7 @@ sensor:
     lambda: |-
       return id(lawn_zone_elapsed) / 60.0f;
   - platform: template
-    name: "Home Lawn Total Remaining"
+    name: "Zones Remaining"
     unit_of_measurement: min
     accuracy_decimals: 1
     icon: "mdi:timer-sand-complete"
@@ -733,7 +733,7 @@ sensor:
     lambda: |-
       return id(lawn_total_remaining) / 60.0f;
   - platform: template
-    name: "Home Lawn Total Elapsed"
+    name: "Zones Elapsed"
     unit_of_measurement: min
     accuracy_decimals: 1
     icon: "mdi:timer-check-outline"
@@ -905,7 +905,7 @@ button:
   # interval's rising edge doesn't overwrite the plan with a full-cycle total:
   # a single-zone run is just that zone's duration.
   - platform: template
-    name: "Home Lawn Run Zone 1"
+    name: "Home Lawn Zone 1 Auto"
     icon: "mdi:play-circle-outline"
     on_press:
       - lambda: |-
@@ -919,7 +919,7 @@ button:
           id(lawn_controller).start_single_valve((size_t) 0);
 
   - platform: template
-    name: "Home Lawn Run Zone 2"
+    name: "Home Lawn Zone 2 Auto"
     icon: "mdi:play-circle-outline"
     on_press:
       - lambda: |-
@@ -933,7 +933,7 @@ button:
           id(lawn_controller).start_single_valve((size_t) 1);
 
   - platform: template
-    name: "Home Lawn Run Zone 3"
+    name: "Home Lawn Zone 3 Auto"
     icon: "mdi:play-circle-outline"
     on_press:
       - lambda: |-
@@ -947,7 +947,7 @@ button:
           id(lawn_controller).start_single_valve((size_t) 2);
 
   - platform: template
-    name: "Home Lawn Run Zone 4"
+    name: "Home Lawn Zone 4 Auto"
     icon: "mdi:play-circle-outline"
     on_press:
       - lambda: |-
