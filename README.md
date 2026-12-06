@@ -300,15 +300,17 @@ What sits behind the rule (verified vs. inferred):
   nothing moves them at boot. So a pump-monitor OTA under load costs a few
   seconds of pressure samples — but the rule above still applies; keep it
   boring.
-- **Known loss:** lawn zones are 24 VAC solenoids (power = open) and their
-  relays are `ALWAYS_OFF`; the sprinkler cycle does not survive a reboot. An
-  OTA mid-cycle slams the zone shut and loses the cycle, its timers and that
-  start's RTC stamp.
-- **Inferred, NOT yet verified:** the Field A line relays
-  (`RESTORE_DEFAULT_OFF`) should ride through an OTA by the same expander
-  mechanism. They drive the Field A solenoids since 2026-10-08; the
-  ride-through is still not measured. Until it is bench-verified on
-  pump-controller (TODO §4), treat a running Field A line like a lawn zone.
+- **Known loss:** an Auto lawn run (schedule / main switch / Run Zone) does
+  not survive a reboot: `on_boot` closes any lawn relay not opened by hand,
+  losing the cycle, its timers and that start's RTC stamp.
+- **Verified 2026-12-05 (bench copy of pump-controller on the spare PLC, not
+  yet on the real boards):** a lawn zone opened by hand (Hand mode, e.g. a
+  compressor blowout) held its relay contact through a Restart (continuity
+  meter, no drop), and its state plus Field A / Field B line states were
+  restored. Line and hand states are written to flash at once, so a power
+  cut right after a change restores the new state (ESPHome's default is a
+  60 s write delay). A power cut or EN reset still drops the relays for
+  about a second.
 
 If Wi-Fi is unreachable the device broadcasts a fallback hotspot
 (`Pump-Monitor`, password = `AP_PASSWORD`) — connect and reach it at
@@ -332,11 +334,12 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
 - `valve_math.h` — pulse-counter math shared by both valves
 - `components/pca9554/` — local override of ESPHome's expander driver that
   preserves relay states across reboot/OTA (keeps the ICE loop closed)
-- `pump-controller.yaml` — 2nd C6/Canaduino board: the 2 pump lawn zones as a native ESPHome `sprinkler:` controller (valve_open_delay, Next/Run-Zone buttons, elapsed/remaining timers), the Field A solenoid lines as plain relay switches, DS3231 RTC as a time source, `RTC Zone N` timestamp sensors stamped at every zone start
-- `home-controller.yaml` — the house lawn zones
+- `pump-controller.yaml` — 2nd C6/Canaduino board: the 2 pump lawn zones (Auto = the `sprinkler:` controller via its main switch and Run Zone buttons; Hand = the zone switches, plain on/off, restored across reboots, Auto locked out while any is open), the Field A lines on REL3–REL6 and Field B Lines 1–3 on ANALOG OUT AO1–AO3 into High-trigger 5 V relay modules, a `Total` open-time sensor per line/zone kept in flash, DS3231 RTC as a time source, `RTC Zone N` timestamp sensors stamped at every Auto zone start
+- `home-controller.yaml` — the 4 house lawn zones, same Auto/Hand model and totals
 - `ha/` — Home Assistant pieces kept in git: `pump-unload.yaml` (Pump
   Unload script), `field-a-test.yaml` (attended Field A test cycle),
   `field-a-dashboard-card.yaml`
+- `testing-files/test-ao-relay.yaml` — bench rig and results (2026-12-05) for driving relay modules from the PLC's ANALOG OUT: why Field B needs High-trigger modules, the 49 % = 5 V level, the immediate flash write
 - `testing-files/pump-monitor-proof-of-concept.yaml` — single-valve bench-calibration rig this project grew
   out of (still what shipped the calibration data); other bench configs
 - `upload.sh` / `secrets.example.h` — secret-free build workflow

@@ -1,0 +1,175 @@
+# AO -> relay module bench test - spare ESP32-C6-DevKitC in a spare
+# Canaduino ESP32 PLC-100 V1. Decides whether the board's ANALOG OUT 0-10V
+# terminals can drive the 4-channel Songle relay module (SRD-05VDC-SL-C,
+# PC817 optos, JD-VCC jumper) for Field B Lines 1-3 on pump-controller.
+#
+# From the schematic ("ESP32 PLC 100 V1_SCH.pdf"), NOT yet measured:
+#   AO1=GPIO18 AO2=GPIO19 AO3=GPIO20 AO4=GPIO21. Each is ESP PWM -> 47k/2.2uF
+#   RC -> LM224 op-amp (11.6 V rail) -> 330 ohm -> terminal. No DAC chip, so
+#   an AO is ~0 V whenever the ESP is not driving the pin (power-up, reset,
+#   OTA, crash loop, dead DevKitC).
+#   The module's inputs share VCC through each opto LED, so IN pulled LOW =
+#   relay ON (low-level trigger). If both hold: AO 0 V = relay ON = line
+#   OPEN at every boot. That is what this rig checks.
+#
+# Wiring: module VCC + GND to the PLC 5V out / GND terminals, JD-VCC jumper
+# ON. Module IN1 <- AO1. Optional: a jumper AO1 -> AI1 so "AO1 Readback"
+# shows the AO voltage without a meter (AI1 scale from pump-monitor's
+# fitted 3.094 multiplier; trust the meter if they disagree).
+# Nothing wired to the relay contacts.
+#
+# Checks (write the results into this header):
+#   1. Power the board with AO1 Level never touched (boot default). Meter
+#      AO1, watch K1: AO1 = ___ V, K1 on/off = ___.
+#   2. AO1 Level 50 -> AO1 = ___ V (expect ~5 V), K1 = ___.
+#      AO1 Level 0 -> K1 = ___. (Low-trigger: 0 = ON, 50 = off.)
+#   3. Find the edge: step AO1 Level from 50 down by 5 until K1 changes:
+#      K1 switches at ~___ % / ___ V.
+#   4. AO1 Level 50, then press Restart (and separately, pull power and
+#      re-apply): does K1 click on during the reboot? ___  For how long? ___
+#   5. AO1 Level 100 -> AO1 = ___ V (vendor: ~9.6 V on a 12 V supply).
+#
+# Results 2026-12-05 (bench, 12 V supply, module VCC on PLC 5V out = 4.98 V):
+#   - Firmware running, level 0: AO ~13 mV (AO1 Readback 0.02-0.03 V).
+#   - ~0.1 V per %: 48 % = 4.93 V, 49 % = 5.03 V, 50 % = 5.13 V.
+#     Use 49 % for 5 V. Never 100 % into a 5 V module (~10 V reverse bias).
+#   - Low-trigger confirmed: 0 % = relay ON (K1, K3, K4).
+#   - First module: channel 2 dead (swap test: AO2 fine, IN2/K2 bad).
+#   - Decision: low-trigger module rejected for Field B - an AO at 0 V
+#     opens the line. Use a 4-channel module with a High/Low trigger jumper
+#     set to High: 0 V = off, 49 % = on.
+#   - Soft Restart (and OTA): AOs hold their level through the reboot -
+#     relays at 0 % stayed on, at 49 % no click. Levels restored from flash.
+#   - Power cycle: all relays click ON briefly, then the restored pattern.
+#   - DevKitC EN (reset) held: all relays ON while held -> an undriven AO
+#     is ~0 V. A dead/hung ESP would hold every low-trigger line OPEN.
+#     (The earlier 2.4 V / 8.9 V readings were with the DevKitC seated
+#     backwards - ignore them.)
+#   - High-trigger module (2-ch JQC3F-05VDC-C, jumpers High) PASSED:
+#     0 % = off, 50 % = on; off stays off through Restart, power cycle and
+#     EN held. An "on" relay flickers off during power-up / EN, then back on
+#     (safe direction). ~47 mA per relay on the PLC 5V out.
+#   - Restore bug found: ESPHome writes restored values to flash every 60 s,
+#     so 50 -> 0 then a power cut / EN within 60 s came back at 50 (a line
+#     turned off comes back ON). Fixed with global_preferences->sync() on
+#     each change (here after a delay: 0s - a template number saves after
+#     on_value); retested: comes back at 0. Same fix on pump-controller's
+#     Field A and Field B switches (on_state, switches save first).
+#
+# Flash: ./upload.sh testing-files/test-ao-relay.yaml /dev/cu.usbmodemXXXX
+# (first flash over USB; no DEVICE_IP_TEST_AO_RELAY in secrets.h, so OTA
+# needs the IP as the 2nd argument). Bench only - no zone on this board.
+
+substitutions:
+  wifi_ssid: "PLACEHOLDER"
+  wifi_password: "PLACEHOLDER"
+  ota_password: "PLACEHOLDER"
+
+esphome:
+  name: test-ao-relay
+  friendly_name: Test AO Relay
+
+esp32:
+  board: esp32-c6-devkitc-1
+  variant: esp32c6
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: ${wifi_ssid}
+  password: ${wifi_password}
+
+api:    # unencrypted - bench rig only
+
+ota:
+  platform: esphome
+  password: ${ota_password}
+
+logger:
+
+output:
+  - {platform: ledc, id: ao1, pin: GPIO18, frequency: 1000Hz}
+  - {platform: ledc, id: ao2, pin: GPIO19, frequency: 1000Hz}
+  - {platform: ledc, id: ao3, pin: GPIO20, frequency: 1000Hz}
+  - {platform: ledc, id: ao4, pin: GPIO21, frequency: 1000Hz}
+
+# PWM duty in %, ~0.1 V per % (49 % = 5.03 V). Restored across reboots
+# (last value set from HA); 49 % (low-trigger relays OFF) only on the
+# first boot. A click during Restart comes from the reset window, before
+# the firmware drives the pins again. Each change is written to flash at
+# once (sync), so a power cut right after a change keeps the new value.
+number:
+  - platform: template
+    name: "AO1 Level"
+    min_value: 0
+    max_value: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+    optimistic: true
+    initial_value: 49
+    restore_value: true
+    on_value:
+      - output.set_level: {id: ao1, level: !lambda "return x / 100.0f;"}
+      - delay: 0s   # number saves AFTER on_value: let that happen first
+      - lambda: global_preferences->sync();   # then write now, not within 60 s
+  - platform: template
+    name: "AO2 Level"
+    min_value: 0
+    max_value: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+    optimistic: true
+    initial_value: 49
+    restore_value: true
+    on_value:
+      - output.set_level: {id: ao2, level: !lambda "return x / 100.0f;"}
+      - delay: 0s   # number saves AFTER on_value: let that happen first
+      - lambda: global_preferences->sync();   # then write now, not within 60 s
+  - platform: template
+    name: "AO3 Level"
+    min_value: 0
+    max_value: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+    optimistic: true
+    initial_value: 49
+    restore_value: true
+    on_value:
+      - output.set_level: {id: ao3, level: !lambda "return x / 100.0f;"}
+      - delay: 0s   # number saves AFTER on_value: let that happen first
+      - lambda: global_preferences->sync();   # then write now, not within 60 s
+  - platform: template
+    name: "AO4 Level"
+    min_value: 0
+    max_value: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+    optimistic: true
+    initial_value: 49
+    restore_value: true
+    on_value:
+      - output.set_level: {id: ao4, level: !lambda "return x / 100.0f;"}
+      - delay: 0s   # number saves AFTER on_value: let that happen first
+      - lambda: global_preferences->sync();   # then write now, not within 60 s
+
+sensor:
+  - platform: adc
+    pin: GPIO0
+    name: "AO1 Readback"
+    attenuation: 12db
+    update_interval: 500ms
+    unit_of_measurement: "V"
+    accuracy_decimals: 2
+    filters:
+      - multiply: 3.094
+      - sliding_window_moving_average:
+          window_size: 4
+          send_every: 2
+
+button:
+  - platform: restart
+    name: "Restart"

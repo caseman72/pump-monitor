@@ -62,6 +62,14 @@ esphome:
       - script.execute:
           id: rtc_publish
           zone: 4
+      # Hand mode after a reboot: hand-opened zones stay open (restored);
+      # any other relay still on (an interrupted Auto run) is closed.
+      - lambda: |-
+          if (!id(lawn_hand1).state && id(rel_lawn1).state) id(rel_lawn1).turn_off();
+          if (!id(lawn_hand2).state && id(rel_lawn2).state) id(rel_lawn2).turn_off();
+          if (!id(lawn_hand3).state && id(rel_lawn3).state) id(rel_lawn3).turn_off();
+          if (!id(lawn_hand4).state && id(rel_lawn4).state) id(rel_lawn4).turn_off();
+          if (id(lawn_hand1).state || id(lawn_hand2).state || id(lawn_hand3).state || id(lawn_hand4).state) id(lawn_standby).turn_on();
 
 esp32:
   board: esp32-c6-devkitc-1
@@ -109,46 +117,322 @@ pca9554:   # PCA9557 - same register map; relays on IO1..IO6 (IO0 skipped)
   - id: relay_expander
     address: 0x1A
 
-# Raw relay outputs -> 24 VAC solenoids. Internal: the sprinkler component
-# drives these via valve_switch_id; HA sees the sprinkler "zone" switches,
-# not these raw relays.
+# Raw relay outputs -> 24 VAC solenoids. Internal: Auto (the sprinkler)
+# drives them through the lawn_valveN gates (valve_switch_id), Hand through
+# the "Zone N" switches; see "Two modes" below.
 switch:
   - platform: gpio
     id: rel_lawn1
     internal: true
-    restore_mode: ALWAYS_OFF
+    restore_mode: RESTORE_DEFAULT_OFF   # on_boot closes it unless open by hand
     pin: {pca9554: relay_expander, number: 1, mode: OUTPUT}
     on_turn_on:
-      - script.execute:
-          id: rtc_stamp
-          zone: 1
+      - if:   # a hand opening is not a watering start
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - script.execute:
+                id: rtc_stamp
+                zone: 1
   - platform: gpio
     id: rel_lawn2
     internal: true
-    restore_mode: ALWAYS_OFF
+    restore_mode: RESTORE_DEFAULT_OFF   # on_boot closes it unless open by hand
     pin: {pca9554: relay_expander, number: 2, mode: OUTPUT}
     on_turn_on:
-      - script.execute:
-          id: rtc_stamp
-          zone: 2
+      - if:   # a hand opening is not a watering start
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - script.execute:
+                id: rtc_stamp
+                zone: 2
   - platform: gpio
     id: rel_lawn3
     internal: true
-    restore_mode: ALWAYS_OFF
+    restore_mode: RESTORE_DEFAULT_OFF   # on_boot closes it unless open by hand
     pin: {pca9554: relay_expander, number: 3, mode: OUTPUT}
     on_turn_on:
-      - script.execute:
-          id: rtc_stamp
-          zone: 3
+      - if:   # a hand opening is not a watering start
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - script.execute:
+                id: rtc_stamp
+                zone: 3
   - platform: gpio
     id: rel_lawn4
     internal: true
-    restore_mode: ALWAYS_OFF
+    restore_mode: RESTORE_DEFAULT_OFF   # on_boot closes it unless open by hand
     pin: {pca9554: relay_expander, number: 4, mode: OUTPUT}
     on_turn_on:
-      - script.execute:
-          id: rtc_stamp
-          zone: 4
+      - if:   # a hand opening is not a watering start
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - script.execute:
+                id: rtc_stamp
+                zone: 4
+
+  # ---- Two modes: Auto and Hand ----
+  # Auto = the sprinkler: the main switch (schedule; on = full cycle, off =
+  #   stop) and Run Zone N (one zone). Timed.
+  # Hand = the "Home Lawn Zone N" switches below: open/close the solenoid
+  #   directly, no timer, any number at once (blowout: open 2, close 1).
+  #   Each switch SHOWS the valve (open by Auto or by Hand); off on a zone
+  #   Auto opened stops Auto. "open by hand" is the hidden Zone N Hand.
+  # - A hand opening is refused while Auto is running (stop it first).
+  # - While any zone is open by hand the sprinkler sits in standby: the
+  #   main switch (schedule), Run Zone and Next are refused. Closing the last
+  #   hand-opened zone hands back to Auto.
+  # - Hand-opened zones survive a reboot/OTA: closing a line on a running
+  #   air compressor can burst it. The relays keep their state (the local
+  #   pca9554 override + RESTORE_DEFAULT_OFF), the switches restore and are
+  #   written to flash at once, and on_boot closes only relays that are NOT
+  #   open by hand (an interrupted Auto run ends, as before).
+  # The sprinkler drives the relays only through these internal gates, which
+  # pass nothing in standby: its shutdown turns off every valve it knows,
+  # and must never close a hand-opened zone.
+  - platform: template
+    id: lawn_valve1
+    internal: true
+    optimistic: true
+    turn_on_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_on: rel_lawn1
+    turn_off_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_off: rel_lawn1
+  - platform: template
+    id: lawn_valve2
+    internal: true
+    optimistic: true
+    turn_on_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_on: rel_lawn2
+    turn_off_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_off: rel_lawn2
+  - platform: template
+    id: lawn_valve3
+    internal: true
+    optimistic: true
+    turn_on_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_on: rel_lawn3
+    turn_off_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_off: rel_lawn3
+  - platform: template
+    id: lawn_valve4
+    internal: true
+    optimistic: true
+    turn_on_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_on: rel_lawn4
+    turn_off_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_off: rel_lawn4
+  - platform: template   # "open by hand" - restored, saved at once
+    id: lawn_hand1
+    name: "Home Lawn Zone 1 Hand"
+    internal: true
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - switch.turn_on: lawn_standby   # first: Auto locked out, nothing to shut
+      - switch.turn_on: rel_lawn1
+    turn_off_action:
+      - switch.turn_off: rel_lawn1
+      - if:
+          condition:   # last zone open by hand closed: Auto allowed again
+            lambda: 'return !(id(lawn_hand2).state || id(lawn_hand3).state || id(lawn_hand4).state);'
+          then:
+            - switch.turn_off: lawn_standby
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
+  - platform: template   # the control: shows the valve, Auto or Hand
+    id: lawn_zone1
+    name: "Home Lawn Zone 1"
+    icon: "mdi:valve"
+    restore_mode: DISABLED   # never act at boot: turn_off would close a hand zone
+    lambda: 'return id(rel_lawn1).state;'
+    turn_on_action:
+      - if:
+          condition:   # Auto is running: no hand opening (stop it first)
+            lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+          then:
+            - logger.log: "Zone 1: Auto is running - stop it before opening by hand"
+          else:
+            - switch.turn_on: lawn_hand1
+    turn_off_action:
+      - if:
+          condition:
+            switch.is_on: lawn_hand1
+          then:
+            - switch.turn_off: lawn_hand1
+          else:   # open by Auto: off = stop Auto (only if THIS zone is open)
+            - if:
+                condition:
+                  lambda: 'return id(rel_lawn1).state && id(lawn_main).state && !id(lawn_standby).state;'
+                then:
+                  - sprinkler.shutdown: lawn_controller
+  - platform: template   # "open by hand" - restored, saved at once
+    id: lawn_hand2
+    name: "Home Lawn Zone 2 Hand"
+    internal: true
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - switch.turn_on: lawn_standby   # first: Auto locked out, nothing to shut
+      - switch.turn_on: rel_lawn2
+    turn_off_action:
+      - switch.turn_off: rel_lawn2
+      - if:
+          condition:   # last zone open by hand closed: Auto allowed again
+            lambda: 'return !(id(lawn_hand1).state || id(lawn_hand3).state || id(lawn_hand4).state);'
+          then:
+            - switch.turn_off: lawn_standby
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
+  - platform: template   # the control: shows the valve, Auto or Hand
+    id: lawn_zone2
+    name: "Home Lawn Zone 2"
+    icon: "mdi:valve"
+    restore_mode: DISABLED   # never act at boot: turn_off would close a hand zone
+    lambda: 'return id(rel_lawn2).state;'
+    turn_on_action:
+      - if:
+          condition:   # Auto is running: no hand opening (stop it first)
+            lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+          then:
+            - logger.log: "Zone 2: Auto is running - stop it before opening by hand"
+          else:
+            - switch.turn_on: lawn_hand2
+    turn_off_action:
+      - if:
+          condition:
+            switch.is_on: lawn_hand2
+          then:
+            - switch.turn_off: lawn_hand2
+          else:   # open by Auto: off = stop Auto (only if THIS zone is open)
+            - if:
+                condition:
+                  lambda: 'return id(rel_lawn2).state && id(lawn_main).state && !id(lawn_standby).state;'
+                then:
+                  - sprinkler.shutdown: lawn_controller
+  - platform: template   # "open by hand" - restored, saved at once
+    id: lawn_hand3
+    name: "Home Lawn Zone 3 Hand"
+    internal: true
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - switch.turn_on: lawn_standby   # first: Auto locked out, nothing to shut
+      - switch.turn_on: rel_lawn3
+    turn_off_action:
+      - switch.turn_off: rel_lawn3
+      - if:
+          condition:   # last zone open by hand closed: Auto allowed again
+            lambda: 'return !(id(lawn_hand1).state || id(lawn_hand2).state || id(lawn_hand4).state);'
+          then:
+            - switch.turn_off: lawn_standby
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
+  - platform: template   # the control: shows the valve, Auto or Hand
+    id: lawn_zone3
+    name: "Home Lawn Zone 3"
+    icon: "mdi:valve"
+    restore_mode: DISABLED   # never act at boot: turn_off would close a hand zone
+    lambda: 'return id(rel_lawn3).state;'
+    turn_on_action:
+      - if:
+          condition:   # Auto is running: no hand opening (stop it first)
+            lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+          then:
+            - logger.log: "Zone 3: Auto is running - stop it before opening by hand"
+          else:
+            - switch.turn_on: lawn_hand3
+    turn_off_action:
+      - if:
+          condition:
+            switch.is_on: lawn_hand3
+          then:
+            - switch.turn_off: lawn_hand3
+          else:   # open by Auto: off = stop Auto (only if THIS zone is open)
+            - if:
+                condition:
+                  lambda: 'return id(rel_lawn3).state && id(lawn_main).state && !id(lawn_standby).state;'
+                then:
+                  - sprinkler.shutdown: lawn_controller
+  - platform: template   # "open by hand" - restored, saved at once
+    id: lawn_hand4
+    name: "Home Lawn Zone 4 Hand"
+    internal: true
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - switch.turn_on: lawn_standby   # first: Auto locked out, nothing to shut
+      - switch.turn_on: rel_lawn4
+    turn_off_action:
+      - switch.turn_off: rel_lawn4
+      - if:
+          condition:   # last zone open by hand closed: Auto allowed again
+            lambda: 'return !(id(lawn_hand1).state || id(lawn_hand2).state || id(lawn_hand3).state);'
+          then:
+            - switch.turn_off: lawn_standby
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
+  - platform: template   # the control: shows the valve, Auto or Hand
+    id: lawn_zone4
+    name: "Home Lawn Zone 4"
+    icon: "mdi:valve"
+    restore_mode: DISABLED   # never act at boot: turn_off would close a hand zone
+    lambda: 'return id(rel_lawn4).state;'
+    turn_on_action:
+      - if:
+          condition:   # Auto is running: no hand opening (stop it first)
+            lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+          then:
+            - logger.log: "Zone 4: Auto is running - stop it before opening by hand"
+          else:
+            - switch.turn_on: lawn_hand4
+    turn_off_action:
+      - if:
+          condition:
+            switch.is_on: lawn_hand4
+          then:
+            - switch.turn_off: lawn_hand4
+          else:   # open by Auto: off = stop Auto (only if THIS zone is open)
+            - if:
+                condition:
+                  lambda: 'return id(rel_lawn4).state && id(lawn_main).state && !id(lawn_standby).state;'
+                then:
+                  - sprinkler.shutdown: lawn_controller
 
 time:
   - platform: ds1307          # the DS3231 at 0x68 - register-compatible
@@ -164,6 +448,26 @@ time:
             id: rtc_time
 
 globals:
+  # ---- Open-time per line/zone: counts the RELAY being on (Auto, Hand,
+  # anything). Totals are restored globals: ESPHome writes them to flash
+  # within 60 s (and at once on any line switch change), so a power cut
+  # loses at most a minute.
+  - id: open_total_home_lawn_zone_1   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_total_home_lawn_zone_2   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_total_home_lawn_zone_3   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_total_home_lawn_zone_4   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
   - id: rtc_boot_time
     type: std::string
     initial_value: '"(not read)"'
@@ -209,6 +513,14 @@ globals:
     initial_value: "0"
 
 interval:
+  # Open-time counters: +1 s per second a relay is on.
+  - interval: 1s
+    then:
+      - lambda: |-
+          switch_::Switch *sw[4] = {id(rel_lawn1), id(rel_lawn2), id(rel_lawn3), id(rel_lawn4)};
+          uint32_t *total[4] = {&id(open_total_home_lawn_zone_1), &id(open_total_home_lawn_zone_2), &id(open_total_home_lawn_zone_3), &id(open_total_home_lawn_zone_4)};
+          for (int i = 0; i < 4; i++)
+            if (sw[i]->state) (*total[i])++;
   - interval: 500ms
     then:
       - lambda: |-
@@ -271,11 +583,19 @@ sprinkler:
     auto_advance_switch:
       name: "Home Lawn Auto Advance"
       id: lawn_auto_advance
-      device_class: switch   # HA draws a state-aware toggle; a fixed icon cannot change with state
+      internal: true   # set by the main switch (on) / Run Zone (off); not a mode
+    # Standby = Hand mode (see the Zone N switches): refuses every Auto start.
+    standby_switch:
+      name: "Home Lawn Standby"
+      id: lawn_standby
+      internal: true
+      restore_mode: ALWAYS_OFF   # on_boot sets it from the hand-opened zones
     valve_open_delay: ${lawn_open_delay}s
     next_prev_ignore_disabled: true   # once skipped, Next won't come back to it
     valves:
-      - valve_switch: "Home Lawn Zone 1"
+      - valve_switch:   # internal; "Home Lawn Zone 1" is the hand switch
+          name: "Home Lawn Zone 1 Auto"
+          internal: true
         run_duration_number:
           name: "Home Lawn Zone 1 Duration"
           initial_value: 25
@@ -289,8 +609,10 @@ sprinkler:
           name: "Home Lawn Zone 1 Enabled"
           device_class: switch
           restore_mode: ALWAYS_ON   # a Next-skip is per-cycle; never boot with a zone parked off
-        valve_switch_id: rel_lawn1
-      - valve_switch: "Home Lawn Zone 2"
+        valve_switch_id: lawn_valve1   # gated by Manual
+      - valve_switch:   # internal; "Home Lawn Zone 2" is the hand switch
+          name: "Home Lawn Zone 2 Auto"
+          internal: true
         run_duration_number:
           name: "Home Lawn Zone 2 Duration"
           initial_value: 25
@@ -304,8 +626,10 @@ sprinkler:
           name: "Home Lawn Zone 2 Enabled"
           device_class: switch
           restore_mode: ALWAYS_ON   # a Next-skip is per-cycle; never boot with a zone parked off
-        valve_switch_id: rel_lawn2
-      - valve_switch: "Home Lawn Zone 3"
+        valve_switch_id: lawn_valve2   # gated by Manual
+      - valve_switch:   # internal; "Home Lawn Zone 3" is the hand switch
+          name: "Home Lawn Zone 3 Auto"
+          internal: true
         run_duration_number:
           name: "Home Lawn Zone 3 Duration"
           initial_value: 20
@@ -319,8 +643,10 @@ sprinkler:
           name: "Home Lawn Zone 3 Enabled"
           device_class: switch
           restore_mode: ALWAYS_ON   # a Next-skip is per-cycle; never boot with a zone parked off
-        valve_switch_id: rel_lawn3
-      - valve_switch: "Home Lawn Zone 4"
+        valve_switch_id: lawn_valve3   # gated by Manual
+      - valve_switch:   # internal; "Home Lawn Zone 4" is the hand switch
+          name: "Home Lawn Zone 4 Auto"
+          internal: true
         run_duration_number:
           name: "Home Lawn Zone 4 Duration"
           initial_value: 15
@@ -334,9 +660,46 @@ sprinkler:
           name: "Home Lawn Zone 4 Enabled"
           device_class: switch
           restore_mode: ALWAYS_ON   # a Next-skip is per-cycle; never boot with a zone parked off
-        valve_switch_id: rel_lawn4
+        valve_switch_id: lawn_valve4   # gated by Manual
 
 sensor:
+  # --- Open time per line/zone (see the open_* globals) ---
+  - platform: template
+    name: "Home Lawn Zone 1 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_home_lawn_zone_1) / 3600.0f;'
+  - platform: template
+    name: "Home Lawn Zone 2 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_home_lawn_zone_2) / 3600.0f;'
+  - platform: template
+    name: "Home Lawn Zone 3 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_home_lawn_zone_3) / 3600.0f;'
+  - platform: template
+    name: "Home Lawn Zone 4 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_home_lawn_zone_4) / 3600.0f;'
   # --- Home Lawn timers ---------------------------------------------------
   # Zone Remaining reads the sprinkler component directly. The other three
   # come from the globals kept by the 500ms interval above (wall-clock since
@@ -404,7 +767,7 @@ text_sensor:
 
   # ---- Zone start stamps ----
   # Stamped from the RTC-backed clock every time a zone relay energizes
-  # (any path: schedule, Run Zone, Next, Run All). device_class timestamp =
+  # (any path: main switch / schedule, Run Zone, Next). device_class timestamp =
   # HA shows it as a datetime / "N minutes ago". A text sensor (ISO-8601
   # UTC string) rather than a float sensor: float32 can only hold today's
   # epoch to the nearest 128 s, which put the stamps up to a minute off.
@@ -534,15 +897,6 @@ button:
           }
           id(lawn_controller).next_valve();
 
-  # Run the full cycle from a button, for consistency with the Run Zone
-  # buttons. Same as turning the main switch on; the interval's rising edge
-  # seeds the timers. Turn the main switch off to stop.
-  - platform: template
-    name: "Home Lawn Run All Zones"
-    icon: "mdi:play-circle"
-    on_press:
-      - sprinkler.start_full_cycle: lawn_controller
-
   # Run ONE zone, for checking heads without walking the whole cycle.
   # start_single_valve() from idle interrupts nothing, so (unlike Next) there
   # is no stop-everything-then-start transition. No-ops if a cycle is already
@@ -555,7 +909,7 @@ button:
     icon: "mdi:play-circle-outline"
     on_press:
       - lambda: |-
-          if (id(lawn_controller).active_valve().has_value()) return;
+          if (id(lawn_standby).state || id(lawn_controller).active_valve().has_value()) return;
           if (id(lawn_auto_advance).state) id(lawn_aa_restore) = true;
           id(lawn_cycle_start) = millis();
           id(lawn_total_elapsed) = 0;
@@ -569,7 +923,7 @@ button:
     icon: "mdi:play-circle-outline"
     on_press:
       - lambda: |-
-          if (id(lawn_controller).active_valve().has_value()) return;
+          if (id(lawn_standby).state || id(lawn_controller).active_valve().has_value()) return;
           if (id(lawn_auto_advance).state) id(lawn_aa_restore) = true;
           id(lawn_cycle_start) = millis();
           id(lawn_total_elapsed) = 0;
@@ -583,7 +937,7 @@ button:
     icon: "mdi:play-circle-outline"
     on_press:
       - lambda: |-
-          if (id(lawn_controller).active_valve().has_value()) return;
+          if (id(lawn_standby).state || id(lawn_controller).active_valve().has_value()) return;
           if (id(lawn_auto_advance).state) id(lawn_aa_restore) = true;
           id(lawn_cycle_start) = millis();
           id(lawn_total_elapsed) = 0;
@@ -597,7 +951,7 @@ button:
     icon: "mdi:play-circle-outline"
     on_press:
       - lambda: |-
-          if (id(lawn_controller).active_valve().has_value()) return;
+          if (id(lawn_standby).state || id(lawn_controller).active_valve().has_value()) return;
           if (id(lawn_auto_advance).state) id(lawn_aa_restore) = true;
           id(lawn_cycle_start) = millis();
           id(lawn_total_elapsed) = 0;

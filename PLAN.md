@@ -82,10 +82,22 @@ to pulse 4 (25 %). Then check the two jets into the pond by eye.
 
 | Layer | Owns | Must work without HA |
 |---|---|---|
-| **pump-monitor** | Pressure, CV1/CV2, minimum-flow guard, ICE, flow math, water totals, line table, `Closed Heads`, hydraulic faults, pump state | Yes — all safety; bookkeeping degrades to "unattributed" |
-| **pump-controller** | Field A relays, pump lawn zones, hard 4 h cap per Field A line, Field A schedule from the RTC | Yes |
+| **pump-monitor** | Pressure, CV1/CV2, minimum-flow guard, ICE, flow math, water totals, line table, `Closed Heads`, hydraulic faults, pump state; **the brain**: which field lines run (sets, timing, hand-over) across Fields A–E | Yes — all safety; bookkeeping degrades to "unattributed" |
+| **pump-controller** | Field A relays, Field B relays (AO1–AO3), pump lawn zones, hard 4 h cap per field line; follows pump-monitor's line commands | Yes |
 | **home-controller** | House lawn zones | Yes (as today) |
 | **Home Assistant** | Dashboard, notifications, history, kWh ledger (Schedule F), the weekly manual-line rotation text, relaying state between nodes | — |
+
+**pump-monitor is the brain (Casey, 2026-12-05).** Fields C, D and E
+will sit on further boards, so field lines are spread across nodes by
+design. pump-monitor decides which lines run; the field nodes stay dumb
+and keep their own line safety (state written to flash on every change,
+off at power-up, the 4 h cap) and must never need pump-monitor alive to
+be safe. Rule 2 still holds: the guard does not depend on the commands it
+sends. This replaces "Field A schedule from the RTC" on pump-controller
+(section 13). **[decide]** the transport from pump-monitor to the field
+nodes without HA — ESPHome `packet_transport` over UDP (encrypted,
+rolling code) is available in 2026.11 — and what a field node does when
+commands stop arriving.
 
 Considered and rejected: chaining pump-controller's board behind
 pump-monitor as a dumb I2C expander so one MCU owns relays and CVs. Rule 2

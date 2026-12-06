@@ -28,6 +28,22 @@
 # Relays: PCA9557 I2C expander @ 0x1A -> ULN2003 (IO1..IO6). Same board/
 # pinout as pump-monitor.
 #
+# Field B lines 1-3 - PLAIN ON/OFF like Field A, but the six relays are
+#   used, so they run from ANALOG OUT AO1-AO3 (GPIO18-20: PWM -> LM224 0-10 V)
+#   into external 5 V relay modules (module A IN1/IN2 <- AO1/AO2 = Lines 1/2,
+#   module B IN1 <- AO3 = Line 3; AO4 spare). The modules MUST be
+#   High/Low-trigger, jumpers set to HIGH: an undriven AO (power-up, ESP held
+#   in reset, dead DevKitC) sits at ~0 V, and a low-trigger module turns
+#   every relay ON then (bench 2026-12-05, testing-files/test-ao-relay.yaml).
+#   Off = 0 V, on = 49 % = 5.03 V (~0.1 V per %); max_power caps the AO at
+#   49 % so nothing can put ~10 V into the module's 5 V input. A soft
+#   restart / OTA leaves the AOs where they were (bench); state is restored.
+#   Module in use: 2-channel JQC3F-05VDC-C with High/Low jumpers (x2).
+#   Measured 2026-12-05: ~47 mA per relay on (0.045-0.05 A one, 0.09-0.10 A
+#   two). The PLC 5V out is rated 100 mA: one line is fine, two (a line
+#   handover) is at the limit, three is over - in the field, feed the
+#   modules' DC+/DC- from a separate 5 V supply, DC- tied to PLC GND.
+#
 # Upload:  ./upload.sh pump-controller.yaml
 #          (targets DEVICE_IP_PUMP_CONTROLLER from secrets.h;
 #           DRY_RUN=1 ./upload.sh pump-controller.yaml prints the target)
@@ -77,6 +93,12 @@ esphome:
       - script.execute:
           id: rtc_publish
           zone: 2
+      # Hand mode after a reboot: hand-opened zones stay open (restored);
+      # any other relay still on (an interrupted Auto run) is closed.
+      - lambda: |-
+          if (!id(lawn_hand1).state && id(rel_lawn1).state) id(rel_lawn1).turn_off();
+          if (!id(lawn_hand2).state && id(rel_lawn2).state) id(rel_lawn2).turn_off();
+          if (id(lawn_hand1).state || id(lawn_hand2).state) id(lawn_standby).turn_on();
 
 esp32:
   board: esp32-c6-devkitc-1
@@ -124,48 +146,234 @@ pca9554:   # PCA9557 - same register map; relays on IO1..IO6 (IO0 skipped)
   - id: relay_expander
     address: 0x1A
 
-# Raw relay outputs -> 24 VAC solenoids. Internal: the sprinkler component
-# drives these via valve_switch_id; HA sees the sprinkler "zone" switches,
-# not these raw relays.
+# Raw relay outputs -> 24 VAC solenoids. Internal: Auto (the sprinkler)
+# drives them through the lawn_valveN gates (valve_switch_id), Hand through
+# the "Zone N" switches; see "Two modes" below.
 switch:
   - platform: gpio
     id: rel_lawn1
     internal: true
-    restore_mode: ALWAYS_OFF
+    restore_mode: RESTORE_DEFAULT_OFF   # on_boot closes it unless open by hand
     pin: {pca9554: relay_expander, number: 1, mode: OUTPUT}
     on_turn_on:
-      - script.execute:
-          id: rtc_stamp
-          zone: 1
+      - if:   # a hand opening is not a watering start
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - script.execute:
+                id: rtc_stamp
+                zone: 1
   - platform: gpio
     id: rel_lawn2
     internal: true
-    restore_mode: ALWAYS_OFF
+    restore_mode: RESTORE_DEFAULT_OFF   # on_boot closes it unless open by hand
     pin: {pca9554: relay_expander, number: 2, mode: OUTPUT}
     on_turn_on:
-      - script.execute:
-          id: rtc_stamp
-          zone: 2
+      - if:   # a hand opening is not a watering start
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - script.execute:
+                id: rtc_stamp
+                zone: 2
+
+  # ---- Two modes: Auto and Hand ----
+  # Auto = the sprinkler: the main switch (schedule; on = full cycle, off =
+  #   stop) and Run Zone N (one zone). Timed.
+  # Hand = the "Pump Lawn Zone N" switches below: open/close the solenoid
+  #   directly, no timer, any number at once (blowout: open 2, close 1).
+  #   Each switch SHOWS the valve (open by Auto or by Hand); off on a zone
+  #   Auto opened stops Auto. "open by hand" is the hidden Zone N Hand.
+  # - A hand opening is refused while Auto is running (stop it first).
+  # - While any zone is open by hand the sprinkler sits in standby: the
+  #   main switch (schedule), Run Zone and Next are refused. Closing the last
+  #   hand-opened zone hands back to Auto.
+  # - Hand-opened zones survive a reboot/OTA: closing a line on a running
+  #   air compressor can burst it. The relays keep their state (the local
+  #   pca9554 override + RESTORE_DEFAULT_OFF), the switches restore and are
+  #   written to flash at once, and on_boot closes only relays that are NOT
+  #   open by hand (an interrupted Auto run ends, as before).
+  # The sprinkler drives the relays only through these internal gates, which
+  # pass nothing in standby: its shutdown turns off every valve it knows,
+  # and must never close a hand-opened zone.
+  - platform: template
+    id: lawn_valve1
+    internal: true
+    optimistic: true
+    turn_on_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_on: rel_lawn1
+    turn_off_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_off: rel_lawn1
+  - platform: template
+    id: lawn_valve2
+    internal: true
+    optimistic: true
+    turn_on_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_on: rel_lawn2
+    turn_off_action:
+      - if:
+          condition:
+            lambda: 'return !id(lawn_standby).state;'
+          then:
+            - switch.turn_off: rel_lawn2
+  - platform: template   # "open by hand" - restored, saved at once
+    id: lawn_hand1
+    name: "Pump Lawn Zone 1 Hand"
+    internal: true
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - switch.turn_on: lawn_standby   # first: Auto locked out, nothing to shut
+      - switch.turn_on: rel_lawn1
+    turn_off_action:
+      - switch.turn_off: rel_lawn1
+      - if:
+          condition:   # last zone open by hand closed: Auto allowed again
+            lambda: 'return !(id(lawn_hand2).state);'
+          then:
+            - switch.turn_off: lawn_standby
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
+  - platform: template   # the control: shows the valve, Auto or Hand
+    id: lawn_zone1
+    name: "Pump Lawn Zone 1"
+    icon: "mdi:valve"
+    restore_mode: DISABLED   # never act at boot: turn_off would close a hand zone
+    lambda: 'return id(rel_lawn1).state;'
+    turn_on_action:
+      - if:
+          condition:   # Auto is running: no hand opening (stop it first)
+            lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+          then:
+            - logger.log: "Zone 1: Auto is running - stop it before opening by hand"
+          else:
+            - switch.turn_on: lawn_hand1
+    turn_off_action:
+      - if:
+          condition:
+            switch.is_on: lawn_hand1
+          then:
+            - switch.turn_off: lawn_hand1
+          else:   # open by Auto: off = stop Auto (only if THIS zone is open)
+            - if:
+                condition:
+                  lambda: 'return id(rel_lawn1).state && id(lawn_main).state && !id(lawn_standby).state;'
+                then:
+                  - sprinkler.shutdown: lawn_controller
+  - platform: template   # "open by hand" - restored, saved at once
+    id: lawn_hand2
+    name: "Pump Lawn Zone 2 Hand"
+    internal: true
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - switch.turn_on: lawn_standby   # first: Auto locked out, nothing to shut
+      - switch.turn_on: rel_lawn2
+    turn_off_action:
+      - switch.turn_off: rel_lawn2
+      - if:
+          condition:   # last zone open by hand closed: Auto allowed again
+            lambda: 'return !(id(lawn_hand1).state);'
+          then:
+            - switch.turn_off: lawn_standby
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
+  - platform: template   # the control: shows the valve, Auto or Hand
+    id: lawn_zone2
+    name: "Pump Lawn Zone 2"
+    icon: "mdi:valve"
+    restore_mode: DISABLED   # never act at boot: turn_off would close a hand zone
+    lambda: 'return id(rel_lawn2).state;'
+    turn_on_action:
+      - if:
+          condition:   # Auto is running: no hand opening (stop it first)
+            lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+          then:
+            - logger.log: "Zone 2: Auto is running - stop it before opening by hand"
+          else:
+            - switch.turn_on: lawn_hand2
+    turn_off_action:
+      - if:
+          condition:
+            switch.is_on: lawn_hand2
+          then:
+            - switch.turn_off: lawn_hand2
+          else:   # open by Auto: off = stop Auto (only if THIS zone is open)
+            - if:
+                condition:
+                  lambda: 'return id(rel_lawn2).state && id(lawn_main).state && !id(lawn_standby).state;'
+                then:
+                  - sprinkler.shutdown: lawn_controller
+
   - platform: gpio
     id: rel_fielda1
     name: "Field A Line 1"
     restore_mode: RESTORE_DEFAULT_OFF   # resume after a reboot, do not slam shut
     pin: {pca9554: relay_expander, number: 3, mode: OUTPUT}
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
   - platform: gpio
     id: rel_fielda2
     name: "Field A Line 2"
     restore_mode: RESTORE_DEFAULT_OFF   # resume after a reboot, do not slam shut
     pin: {pca9554: relay_expander, number: 4, mode: OUTPUT}
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
   - platform: gpio
     id: rel_fielda3
     name: "Field A Line 3"
     restore_mode: RESTORE_DEFAULT_OFF   # resume after a reboot, do not slam shut
     pin: {pca9554: relay_expander, number: 5, mode: OUTPUT}
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
   - platform: gpio
     id: rel_fielda4
     name: "Field A Line 4"
     restore_mode: RESTORE_DEFAULT_OFF   # resume after a reboot, do not slam shut
     pin: {pca9554: relay_expander, number: 6, mode: OUTPUT}
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
+  # Field B: AO -> High-trigger relay module (see header). On = max_power.
+  - platform: output
+    id: rel_fieldb1
+    name: "Field B Line 1"
+    restore_mode: RESTORE_DEFAULT_OFF   # resume after a reboot, do not slam shut
+    output: ao_fieldb1
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
+  - platform: output
+    id: rel_fieldb2
+    name: "Field B Line 2"
+    restore_mode: RESTORE_DEFAULT_OFF   # resume after a reboot, do not slam shut
+    output: ao_fieldb2
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
+  - platform: output
+    id: rel_fieldb3
+    name: "Field B Line 3"
+    restore_mode: RESTORE_DEFAULT_OFF   # resume after a reboot, do not slam shut
+    output: ao_fieldb3
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
+
+# ANALOG OUT AO1-AO3 for the Field B relay module. max_power 0.49 = 5.03 V:
+# switch on drives exactly this, never the full 0-10 V range.
+output:
+  - {platform: ledc, id: ao_fieldb1, pin: GPIO18, frequency: 1000Hz, max_power: 0.49}
+  - {platform: ledc, id: ao_fieldb2, pin: GPIO19, frequency: 1000Hz, max_power: 0.49}
+  - {platform: ledc, id: ao_fieldb3, pin: GPIO20, frequency: 1000Hz, max_power: 0.49}
 
 time:
   - platform: ds1307          # the DS3231 at 0x68 - register-compatible
@@ -181,6 +389,46 @@ time:
             id: rtc_time
 
 globals:
+  # ---- Open-time per line/zone: counts the RELAY being on (Auto, Hand,
+  # anything). Totals are restored globals: ESPHome writes them to flash
+  # within 60 s (and at once on any line switch change), so a power cut
+  # loses at most a minute.
+  - id: open_total_field_a_line_1   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_total_field_a_line_2   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_total_field_a_line_3   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_total_field_a_line_4   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_total_field_b_line_1   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_total_field_b_line_2   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_total_field_b_line_3   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_total_pump_lawn_zone_1   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_total_pump_lawn_zone_2   # seconds open, ever; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
   - id: rtc_boot_time
     type: std::string
     initial_value: '"(not read)"'
@@ -218,6 +466,14 @@ globals:
     initial_value: "0"
 
 interval:
+  # Open-time counters: +1 s per second a relay is on.
+  - interval: 1s
+    then:
+      - lambda: |-
+          switch_::Switch *sw[9] = {id(rel_fielda1), id(rel_fielda2), id(rel_fielda3), id(rel_fielda4), id(rel_fieldb1), id(rel_fieldb2), id(rel_fieldb3), id(rel_lawn1), id(rel_lawn2)};
+          uint32_t *total[9] = {&id(open_total_field_a_line_1), &id(open_total_field_a_line_2), &id(open_total_field_a_line_3), &id(open_total_field_a_line_4), &id(open_total_field_b_line_1), &id(open_total_field_b_line_2), &id(open_total_field_b_line_3), &id(open_total_pump_lawn_zone_1), &id(open_total_pump_lawn_zone_2)};
+          for (int i = 0; i < 9; i++)
+            if (sw[i]->state) (*total[i])++;
   - interval: 500ms
     then:
       - lambda: |-
@@ -280,11 +536,19 @@ sprinkler:
     auto_advance_switch:
       name: "Pump Lawn Auto Advance"
       id: lawn_auto_advance
-      device_class: switch   # HA draws a state-aware toggle; a fixed icon cannot change with state
+      internal: true   # set by the main switch (on) / Run Zone (off); not a mode
+    # Standby = Hand mode (see the Zone N switches): refuses every Auto start.
+    standby_switch:
+      name: "Pump Lawn Standby"
+      id: lawn_standby
+      internal: true
+      restore_mode: ALWAYS_OFF   # on_boot sets it from the hand-opened zones
     valve_open_delay: ${lawn_open_delay}s
     next_prev_ignore_disabled: true   # once skipped, Next won't come back to it
     valves:
-      - valve_switch: "Pump Lawn Zone 1"
+      - valve_switch:   # internal; "Pump Lawn Zone 1" is the hand switch
+          name: "Pump Lawn Zone 1 Auto"
+          internal: true
         run_duration_number:
           name: "Pump Lawn Zone 1 Duration"
           initial_value: 15
@@ -298,8 +562,10 @@ sprinkler:
           name: "Pump Lawn Zone 1 Enabled"
           device_class: switch
           restore_mode: ALWAYS_ON   # a Next-skip is per-cycle; never boot with a zone parked off
-        valve_switch_id: rel_lawn1
-      - valve_switch: "Pump Lawn Zone 2"
+        valve_switch_id: lawn_valve1   # gated by Manual
+      - valve_switch:   # internal; "Pump Lawn Zone 2" is the hand switch
+          name: "Pump Lawn Zone 2 Auto"
+          internal: true
         run_duration_number:
           name: "Pump Lawn Zone 2 Duration"
           initial_value: 15
@@ -313,9 +579,91 @@ sprinkler:
           name: "Pump Lawn Zone 2 Enabled"
           device_class: switch
           restore_mode: ALWAYS_ON   # a Next-skip is per-cycle; never boot with a zone parked off
-        valve_switch_id: rel_lawn2
+        valve_switch_id: lawn_valve2   # gated by Manual
 
 sensor:
+  # --- Open time per line/zone (see the open_* globals) ---
+  - platform: template
+    name: "Field A Line 1 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_field_a_line_1) / 3600.0f;'
+  - platform: template
+    name: "Field A Line 2 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_field_a_line_2) / 3600.0f;'
+  - platform: template
+    name: "Field A Line 3 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_field_a_line_3) / 3600.0f;'
+  - platform: template
+    name: "Field A Line 4 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_field_a_line_4) / 3600.0f;'
+  - platform: template
+    name: "Field B Line 1 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_field_b_line_1) / 3600.0f;'
+  - platform: template
+    name: "Field B Line 2 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_field_b_line_2) / 3600.0f;'
+  - platform: template
+    name: "Field B Line 3 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_field_b_line_3) / 3600.0f;'
+  - platform: template
+    name: "Pump Lawn Zone 1 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_pump_lawn_zone_1) / 3600.0f;'
+  - platform: template
+    name: "Pump Lawn Zone 2 Total"
+    unit_of_measurement: h
+    device_class: duration
+    state_class: total_increasing
+    accuracy_decimals: 2
+    icon: "mdi:timer-sand-complete"
+    update_interval: 60s
+    lambda: 'return id(open_total_pump_lawn_zone_2) / 3600.0f;'
   # --- Pump Lawn timers ---------------------------------------------------
   # Zone Remaining reads the sprinkler component directly. The other three
   # come from the globals kept by the 500ms interval above (wall-clock since
@@ -383,7 +731,7 @@ text_sensor:
 
   # ---- Zone start stamps ----
   # Stamped from the RTC-backed clock every time a zone relay energizes
-  # (any path: schedule, Run Zone, Next, Run All). device_class timestamp =
+  # (any path: main switch / schedule, Run Zone, Next). device_class timestamp =
   # HA shows it as a datetime / "N minutes ago". A text sensor (ISO-8601
   # UTC string) rather than a float sensor: float32 can only hold today's
   # epoch to the nearest 128 s, which put the stamps up to a minute off.
@@ -497,15 +845,6 @@ button:
           }
           id(lawn_controller).next_valve();
 
-  # Run the full cycle from a button, for consistency with the Run Zone
-  # buttons. Same as turning the main switch on; the interval's rising edge
-  # seeds the timers. Turn the main switch off to stop.
-  - platform: template
-    name: "Pump Lawn Run All Zones"
-    icon: "mdi:play-circle"
-    on_press:
-      - sprinkler.start_full_cycle: lawn_controller
-
   # Run ONE zone, for checking heads without walking the whole cycle.
   # start_single_valve() from idle interrupts nothing, so (unlike Next) there
   # is no stop-everything-then-start transition. No-ops if a cycle is already
@@ -518,7 +857,7 @@ button:
     icon: "mdi:play-circle-outline"
     on_press:
       - lambda: |-
-          if (id(lawn_controller).active_valve().has_value()) return;
+          if (id(lawn_standby).state || id(lawn_controller).active_valve().has_value()) return;
           if (id(lawn_auto_advance).state) id(lawn_aa_restore) = true;
           id(lawn_cycle_start) = millis();
           id(lawn_total_elapsed) = 0;
@@ -532,7 +871,7 @@ button:
     icon: "mdi:play-circle-outline"
     on_press:
       - lambda: |-
-          if (id(lawn_controller).active_valve().has_value()) return;
+          if (id(lawn_standby).state || id(lawn_controller).active_valve().has_value()) return;
           if (id(lawn_auto_advance).state) id(lawn_aa_restore) = true;
           id(lawn_cycle_start) = millis();
           id(lawn_total_elapsed) = 0;
