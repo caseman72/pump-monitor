@@ -43,6 +43,9 @@
 #   two). The PLC 5V out is rated 100 mA: one line is fine, two (a line
 #   handover) is at the limit, three is over - in the field, feed the
 #   modules' DC+/DC- from a separate 5 V supply, DC- tied to PLC GND.
+#   Field splice (24 VAC solenoid wires, Casey 2026-12-06): white = common;
+#   red -> orange = Line 1 (AO1), blue -> brown = Line 2 (AO2),
+#   green -> black = Line 3 (AO3).
 #
 # Upload:  ./upload.sh pump-controller.yaml
 #          (targets DEVICE_IP_PUMP_CONTROLLER from secrets.h;

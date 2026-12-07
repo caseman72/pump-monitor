@@ -53,6 +53,10 @@ Then in HA:
 the schedule.
 - Turn **All Zones** off, or turn off the running **Zone N Manual**, to stop.
 - An off sent to a zone that is not open does nothing.
+- After a stop, the controller needs about 5 s (`lawn_open_delay`) before it
+  takes a new start: **All Zones** turned on in that window flips back off;
+  a **Zone N Auto** press in that window starts once the stop finishes. The
+  relay itself drops at once (bench 2026-12-06).
 
 **Manual** is the **Zone N Manual** switches. They open the valve directly,
 with no timer. Any number can be open at once.
