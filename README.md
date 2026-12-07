@@ -339,7 +339,9 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
 - `docs/controllers.md` — pump-controller / home-controller in HA: display names, Auto vs Manual, blowout and repair steps, totals
 - `ha/` — Home Assistant pieces kept in git: `pump-unload.yaml` (Pump
   Unload script), `field-a-test.yaml` (attended Field A test cycle),
-  `field-a-dashboard-card.yaml`
+  `field-a-dashboard-card.yaml`, `pump-lawn-grid.yaml` and
+  `home-lawn-grid.yaml` (Irrigation dashboard zone cards, on the
+  `…_zone_N_manual` switches)
 - `testing-files/test-ao-relay.yaml` — bench rig and results (2026-12-05) for driving relay modules from the PLC's ANALOG OUT: why Field B needs High-trigger modules, the 49 % = 5 V level, the immediate flash write
 - `testing-files/pump-monitor-proof-of-concept.yaml` — single-valve bench-calibration rig this project grew
   out of (still what shipped the calibration data); other bench configs
