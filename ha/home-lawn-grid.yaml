@@ -1,0 +1,171 @@
+type: grid
+cards:
+  - type: heading
+    heading: Home Lawn
+    heading_style: title
+    icon: mdi:grass
+    badges:
+      - type: entity
+        show_state: false
+        show_icon: true
+        entity: input_number.home_lawn_skip_days
+        name: Home Lawn Skip Days
+        icon: mdi:minus
+        tap_action:
+          action: perform-action
+          perform_action: input_number.decrement
+          target:
+            entity_id: input_number.home_lawn_skip_days
+          data: {}
+      - type: entity
+        show_state: true
+        show_icon: false
+        entity: input_number.home_lawn_skip_days
+      - type: entity
+        show_state: false
+        show_icon: true
+        entity: input_number.home_lawn_skip_days
+        tap_action:
+          action: perform-action
+          perform_action: input_number.increment
+          target:
+            entity_id: input_number.home_lawn_skip_days
+          data: {}
+        name: Skips next run when On
+        icon: mdi:plus
+  - type: custom:bubble-card
+    color_type: card
+    card_type: button
+    entity: switch.home_controller_home_lawn_zone_1_manual
+    button_type: switch
+    sub_button:
+      main: []
+      bottom: []
+    show_state: false
+    show_last_changed: true
+    show_icon: true
+    show_attribute: false
+    styles: >-
+      .bubble-icon {
+        animation: ${hass.states[this.config.entity].state === 'on' ? 'slow-rotate 2s linear infinite' : ''};
+      }
+
+      @keyframes slow-rotate {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+
+      ${window.$bc.setName(this.config.entity)}
+      ${card.querySelector('.bubble-state').innerText = "RTC ~ " +
+      window.$bc.getRtc()} ${card.querySelector('.bubble-name').innerText =
+        window.$bc.getZone() + window.$bc.getZoneHeads()
+      }
+    name: Zone 1
+    icon: mdi:sprinkler-variant
+    button_action:
+      tap_action:
+        action: none
+    tap_action:
+      action: none
+  - type: custom:bubble-card
+    color_type: card
+    card_type: button
+    entity: switch.home_controller_home_lawn_zone_2_manual
+    button_type: switch
+    sub_button:
+      main: []
+      bottom: []
+    show_state: false
+    show_last_changed: true
+    show_icon: true
+    show_attribute: false
+    styles: >-
+      .bubble-icon {
+        animation: ${hass.states[this.config.entity].state === 'on' ? 'slow-rotate 2s linear infinite' : ''};
+      }
+
+      @keyframes slow-rotate {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+
+      ${window.$bc.setName(this.config.entity)}
+      ${card.querySelector('.bubble-state').innerText = "RTC ~ " +
+      window.$bc.getRtc()} ${card.querySelector('.bubble-name').innerText =
+        window.$bc.getZone() + window.$bc.getZoneHeads()
+      }
+    name: Zone 2
+    icon: mdi:sprinkler-variant
+    button_action:
+      tap_action:
+        action: none
+    tap_action:
+      action: none
+  - type: custom:bubble-card
+    color_type: card
+    card_type: button
+    entity: switch.home_controller_home_lawn_zone_3_manual
+    button_type: switch
+    sub_button:
+      main: []
+      bottom: []
+    show_state: false
+    show_last_changed: true
+    show_icon: true
+    show_attribute: false
+    styles: >-
+      .bubble-icon {
+        animation: ${hass.states[this.config.entity].state === 'on' ? 'slow-rotate 2s linear infinite' : ''};
+      }
+
+      @keyframes slow-rotate {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+
+      ${window.$bc.setName(this.config.entity)}
+      ${card.querySelector('.bubble-state').innerText = "RTC ~ " +
+      window.$bc.getRtc()} ${card.querySelector('.bubble-name').innerText =
+        window.$bc.getZone() + window.$bc.getZoneHeads()
+      }
+    name: Zone 3
+    icon: mdi:sprinkler-variant
+    button_action:
+      tap_action:
+        action: none
+    tap_action:
+      action: none
+  - type: custom:bubble-card
+    color_type: card
+    card_type: button
+    entity: switch.home_controller_home_lawn_zone_4_manual
+    button_type: switch
+    sub_button:
+      main: []
+      bottom: []
+    show_state: false
+    show_last_changed: true
+    show_icon: true
+    show_attribute: false
+    styles: >-
+      .bubble-icon {
+        animation: ${hass.states[this.config.entity].state === 'on' ? 'slow-rotate 2s linear infinite' : ''};
+      }
+
+      @keyframes slow-rotate {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+
+      ${window.$bc.setName(this.config.entity)}
+      ${card.querySelector('.bubble-state').innerText = "RTC ~ " +
+      window.$bc.getRtc()} ${card.querySelector('.bubble-name').innerText =
+        window.$bc.getZone() + window.$bc.getZoneHeads()
+      }
+    name: Zone 4
+    icon: mdi:sprinkler-variant
+    button_action:
+      tap_action:
+        action: none
+    tap_action:
+      action: none

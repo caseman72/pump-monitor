@@ -48,14 +48,14 @@ cards:
       ${window.$bc = {
           name: '',
           entity: '',
-          setName: function(entity) { this.entity = entity, this.name = hass.states[entity].attributes.friendly_name.replace(/^Pump Controller /, ""); },
+          setName: function(entity) { this.entity = entity, this.name = hass.states[entity].attributes.friendly_name.replace(/^(Home|Pump) Controller /, "").replace(/^(Home|Pump) Lawn /, "").replace(/ Manual$/, ""); },
           getLine: function() { return this.name.replace(/^Field [A-E]\s/, '').replace(/$/, ': ') },
           getLineEntity: function() { return (this.name.replace(/^Field ([A-E]) Line ([1-4])$/, 'input_number.field_$1_line_$2_heads').toLowerCase()) },
           getLineHeads: function() { return hass.states[this.getLineEntity()].state.replace(/(\.0)?$/, ' heads') },
-          getZone: function() { return this.name.replace(/ Solenoid$/, ': ') },
-          getZoneEntity: function() { return this.entity.replace(/^switch\.(home|pump)_controller_(home|pump)_lawn_zone_(\d)$/, 'input_number.$1_lawn_zone_$3_heads') },
+          getZone: function() { return this.name + ": " },
+          getZoneEntity: function() { return this.entity.replace(/^switch\.(home|pump)_controller_(home|pump)_lawn_zone_(\d)_manual$/, 'input_number.$1_lawn_zone_$3_heads') },
           getZoneHeads: function() { return hass.states[this.getZoneEntity()].state.replace(/(\.0)?$/, ' heads')},
-          getRtcEntity: function() { return this.entity.replace(/^switch\.(home|pump)_controller_(home|pump)_lawn_zone_(\d)$/, 'sensor.$1_controller_rtc_zone_$3') },
+          getRtcEntity: function() { return this.entity.replace(/^switch\.(home|pump)_controller_(home|pump)_lawn_zone_(\d)_manual$/, 'sensor.$1_controller_rtc_zone_$3') },
           getRtc: function() { return hass.formatEntityState(hass.states[this.getRtcEntity()]) },
           lastChanged: function () { return new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeStyle: 'short', }).format(new Date(hass.states[this.entity].last_changed)) }
         }
