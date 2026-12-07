@@ -58,11 +58,11 @@ We a helper for estimating pressure `sensor.pump_monitor_irrigation_est_pressure
 {% endfor %}
 {% for zoneEntityId in states.switch
    | selectattr('state', 'eq', 'on')
-   | selectattr('entity_id', 'search', '^switch.(home|pump)_controller_(home|pump)_lawn_zone_\d+$')
+   | selectattr('entity_id', 'search', '^switch.(home|pump)_controller_(home|pump)_lawn_zone_\d+_manual$')
    | map(attribute='entity_id')
    | map('replace', 'switch', 'input_number')
    | map('regex_replace', '_controller_(home|pump)', '')
-   | map('regex_replace', '$', '_heads') %}
+   | map('regex_replace', '_manual$', '_heads') %}
 
   {% set ns.heads = ns.heads + states(zoneEntityId) | float(0) %}
 {% endfor %}
