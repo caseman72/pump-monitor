@@ -94,3 +94,17 @@ AO1–AO3 drive High/Low-trigger 5 V relay modules with the jumpers on
 **High**. See the `pump-controller.yaml` header and
 `testing-files/test-ao-relay.yaml` for why low-trigger modules are not
 allowed.
+
+As built 2026-12-07 (Casey):
+- Two 5 V modules in the PLC box, jumpers on **High**. VCC/GND come from
+  the PLC 5V/GND; nothing else uses that 5V. It is rated 100 mA and each
+  relay draws ~47 mA: one line normally, two only for the ~15 s handover.
+- Module A IN1/IN2 <- AO1/AO2 (Lines 1/2), module B IN1 <- AO3 (Line 3).
+- Relay COM <- 24 VAC hot, NO -> the line's wire. Field splice: white =
+  common; red -> orange = Line 1, blue -> brown = Line 2, green -> black =
+  Line 3.
+- Checked line by line with the white common not connected: each **Field B
+  Line N** switch clicks its own relay, as wired. Not yet run on real
+  solenoids.
+- Later: 12 V modules off the PLC's 12 V (one supply per box), after a
+  bench test on AO4 at 100 % and a change to `max_power: 1.0`.

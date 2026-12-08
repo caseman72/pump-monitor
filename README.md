@@ -334,7 +334,7 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
 - `valve_math.h` — pulse-counter math shared by both valves
 - `components/pca9554/` — local override of ESPHome's expander driver that
   preserves relay states across reboot/OTA (keeps the ICE loop closed)
-- `pump-controller.yaml` — 2nd C6/Canaduino board: the 2 pump lawn zones (Auto = the `sprinkler:` controller via its main switch and Run Zone buttons; Hand = the zone switches, plain on/off, restored across reboots, Auto locked out while any is open), the Field A lines on REL3–REL6 and Field B Lines 1–3 on ANALOG OUT AO1–AO3 into High-trigger 5 V relay modules, a `Total` open-time sensor per line/zone kept in flash, DS3231 RTC as a time source, `RTC Zone N` timestamp sensors stamped at every Auto zone start
+- `pump-controller.yaml` — 2nd C6/Canaduino board: the 2 pump lawn zones (Auto = the `sprinkler:` controller via its main switch and Run Zone buttons; Hand = the zone switches, plain on/off, restored across reboots, Auto locked out while any is open), the Field A lines on REL3–REL6 and Field B Lines 1–3 on ANALOG OUT AO1–AO3 into High-trigger 5 V relay modules (wired in the PLC box 2026-12-07 and relay-checked with the 24 VAC common disconnected; not yet run on solenoids), a `Total` open-time sensor per line/zone kept in flash, DS3231 RTC as a time source, `RTC Zone N` timestamp sensors stamped at every Auto zone start
 - `home-controller.yaml` — the 4 house lawn zones, same Auto/Hand model and totals
 - `docs/controllers.md` — pump-controller / home-controller in HA: display names, Auto vs Manual, blowout and repair steps, totals
 - `ha/` — Home Assistant pieces kept in git: `pump-unload.yaml` (Pump

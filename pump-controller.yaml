@@ -46,6 +46,12 @@
 #   Field splice (24 VAC solenoid wires, Casey 2026-12-06): white = common;
 #   red -> orange = Line 1 (AO1), blue -> brown = Line 2 (AO2),
 #   green -> black = Line 3 (AO3).
+#   As built (Casey 2026-12-07): two 5 V modules in the PLC box, jumpers
+#   HIGH, VCC/GND from the PLC 5V/GND (no separate supply: one line on,
+#   two only for the ~15 s handover). Relay COM <- 24 VAC hot, NO -> the
+#   line's wire. Checked line by line with the white common NOT connected:
+#   each Field B switch clicks its own relay, matching the wiring. Not yet
+#   run on real solenoids.
 #
 # Upload:  ./upload.sh pump-controller.yaml
 #          (targets DEVICE_IP_PUMP_CONTROLLER from secrets.h;
