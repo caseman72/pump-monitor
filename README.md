@@ -3,16 +3,18 @@
 ESPHome firmware for an irrigation pump node: an **ESP32-C6-DevKitC** seated in
 a **Canaduino ESP32 PLC-100 V1**, driving two motorized 1/2" stainless ball
 valves and a pump enable relay through the board's relays, and reading a
-pressure transducer. Each valve appears in Home Assistant as a native `valve`
-entity with a 0–100% position slider (the dead-reckoned pulse counter, see
-[How positioning works](#how-positioning-works)) plus an incremental
-**Pulse Position** for fine trims.
+pressure transducer.
 
 The two valves are the pump's **recycle valves** (CV1, CV2): ½" PEX back
-to the pond. In v2 (flashed 2026-10-09) they are its dead-head protection:
-the **Guard** parks both at 25 % (~2.3 GPM each) and a pressure **reflex**
-forces them there if the pump loses its field flow. Design, status and
-history are in [`PLAN.md`](PLAN.md).
+to the pond. **v3 (2026-12-08)**: one switch, **Auto Lines**, says what is
+running — ON for the automated Field A / Field B lines (both CVs at 25 %,
+~2.3 GPM each), OFF for the manual Field C lines (both CVs closed). A
+pressure **reflex** forces 25 % if the pump loses its field flow either
+way. **Pump Shutdown** unloads the pump and then opens the ICE relay. The valve
+calibration, pulse controls and raw relays are board-only; HA sees the
+CV %, pressure, flow and pump state. Design, status and history are in
+[`PLAN.md`](PLAN.md); the v3 safety design (flow meters, modes, leak
+response, weekly rotation) is in [`SAFETY.md`](SAFETY.md).
 
 ## Hardware
 
@@ -21,9 +23,9 @@ history are in [`PLAN.md`](PLAN.md).
 | Controller | ESP32-C6-DevKitC-1 on Canaduino ESP32 PLC-100 V1 |
 | Valve 1 | REL1 (close) / REL2 (open) — PCA9557 IO1/IO2 |
 | Valve 2 | REL3 (close) / REL4 (open) — PCA9557 IO3/IO4 |
-| Pump ICE enable | REL5 or REL6 (selectable) → external Songle 2-relay module, NO contact, to go in line with the pump control wiring (**not wired yet**) |
+| Pump ICE enable | REL5 (`ice_relay` substitution; REL6 = spare channel, rewire + OTA) → external Songle 2-relay module, NO contact, to go in line with the pump control wiring (**not wired yet**) |
 | Pressure | 1–5 V ratiometric transducer, 0–100 psi, on AI1 (GPIO0, ~3:1 divider). Calibrated to the transducer spec (dial gauge read ~8 psi higher; transducer trusted — absolute psi is a reference, the trace shape is what matters) |
-| Pump switch | Furnas Class 69 pressure control with auto-off lever, in the 120 VAC starter loop: **Pump → Furnas → ICE relay** in series. Low-pressure cutoff 20 psi handles low pressure (with the starter's thermal overloads behind it). It has no high setting — the ICE is the only high-pressure guard |
+| Pump switch | Furnas Class 69 pressure control with auto-off lever, in the 120 VAC starter loop: **Pump → Furnas → ICE relay** in series. Low-pressure cutoff 20 psi handles low pressure (with the starter's thermal overloads behind it). No high-pressure trip since v3: high pressure with the CVs carrying the pump is an intended state (the reflex) |
 | Relays | PCA9557 I2C expander @ 0x1A → ULN2003 (IO1..IO6; IO0 unused) |
 | I2C | SDA=GPIO6, SCL=GPIO7 (DS3231 RTC @ 0x68 shares the bus) |
 | Valves | 1/2" SS motorized ball valve, ~3.55 s travel, internal end-stop switches |
@@ -62,18 +64,12 @@ absorbs the overrun) and reset the counter — that is how dead-reckoning
 drift is cleared. Counter and position survive reboots (the ball doesn't
 move when the ESP restarts).
 
-Three controls drive the same counter:
-
-- the **valve entity's position slider** — the counter as a percentage
-  (50% = pulse 8); the open / close buttons go to 16 / 0
-- the **Pulse +** / **Pulse −** buttons — step the counter by one
-  (automations: `button.press`). Each press advances the last *requested*
-  target, so rapid presses accumulate correctly while a move is in flight
-- the **Pulse Target** number — jumps straight to N
-
-**Position 0 drives the ball hard onto the seat.** With Guard ON it can't
-happen: every target goes through the floor (see below). With Guard OFF,
-close both valves only with the pump off or a field line running.
+Since v3 the **Auto Lines** switch (25 % / closed), the **reflex** (25 %)
+and **Pump Shutdown** (full open) move the valves; **Valve 1 / Valve 2** (HA
+valve entities, position slider) are kept for moving one by hand (the
+floor still applies: with Auto Lines ON a close stops at 25 %). HA shows each as **CV1 Position / CV2 Position** (counter / 16,
+as %). Position 0 drives the ball onto the seat; that only happens with
+Auto Lines OFF and the reflex quiet.
 
 A 20 s dead-man timer forces the valve relays off if anything (including a
 lost Wi-Fi/HA connection) leaves one energized.
@@ -94,54 +90,53 @@ Relays are commanded OFF the moment ESPHome configures the expander.
 
 ### Per-valve calibration constant
 
-Each valve's **Full Travel Time** is a number entity in HA (default 3.55 s).
-Everything scales from it at runtime — swapping in a replacement valve of the
-same model only requires measuring its travel (seat test: drive closed onto
-the seat, then time open-to-endstop) and typing the number into HA. No reflash.
-Both valves measured 3.55 s (Valve 2 on 2026-10-08).
+Full travel time is `valve_travel_s: "3.55"` in the yaml (both valves
+measured 3.55 s, Valve 2 on 2026-10-08). Everything scales from it. A
+replacement valve of the same model: seat test (drive closed onto the
+seat, time open-to-endstop), change the number, OTA. (It was an HA number
+entity until v3; it never changed.)
 
 ### Season start: re-home the valves
 
-Position is dead-reckoned and the valves are meant to stay parked at 25 %,
-so nothing confirms over a winter that the balls are where the counters
-say. Before the first water: pump off, **Guard OFF**, close Valve 1 and
-Valve 2 (each drives onto the seat and resets its counter to 0), then
-**Guard ON** — both drive back up to pulse 4 (25 %). Check the two jets
-into the pond by eye once the pump runs.
+Position is dead-reckoned and the valves sit at 25 % for months, so
+nothing confirms over a winter that the balls are where the counters say.
+Before the first water: pump off, **Auto Lines OFF** (both drive onto the
+seat and reset to 0), then **Auto Lines ON** (both back to 25 %). Check the
+two jets into the pond by eye once the pump runs.
 
-## Minimum-flow guard
+## Auto Lines and the reflex
 
-The Field A lines are on solenoids (A1–A3: 7 Rain Bird Falcon #12 tan
-each, A4: 8 Falcon #10 grey; ~75 GPM a line, see
+The automated lines are on solenoids (Field A: A1–A3 7 × Falcon #12, A4
+8 × #10; Field B: B1/B3 7 × #12, B2 8 × #10; ~75–80 GPM a line, see
 [docs/fields.md](docs/fields.md)), and a solenoid can close on its own.
 The recycle valves are the pump's flow path when that happens. All of this
 runs on pump-monitor from its own transducer and its own valves — no HA,
 Wi-Fi or other node involved.
 
-- **Guard** (switch, default ON, restored). ON = both valves held at or
-  above **pulse 4 = 25 %** (~2.3 GPM each, 4.6 GPM together; bucket test
-  2026-10-01). One valve alone is still above the pump's thermal minimum.
-  The floor is applied at one choke point, the pulse scripts, so a close
-  from HA, a Pulse − or a Pulse Target below 4 stops at 4 and HA shows 25 %.
-  Turning Guard ON brings both valves up to the floor; turning it OFF moves
-  nothing. OFF is for a big manual line that can't close by itself.
-- **Reflex** — the floor is forced even with Guard OFF when pressure is ≥
-  **Guard Reflex Pressure** for 3 s, or the transducer reads a fault (no
-  reading, < 0.7 V or > 5.3 V) for 5 s. It clears after 60 s of a good
-  reading 2 psi under the threshold; clearing moves nothing. Default
-  **57 psi** (110 = never): every Field A line runs 52.8–53.3 psi, idle on
+- **Auto Lines** (switch, default ON, restored; was **Guard**). ON = both
+  valves go to and are held at **pulse 4 = 25 %** (~2.3 GPM each, 4.6 GPM
+  together; bucket test 2026-10-01). One valve alone is still above the
+  pump's thermal minimum. OFF = both valves close (a manual Field C line
+  carries the pump and cannot close by itself). The floor is applied at
+  one choke point, the pulse scripts.
+- **Reflex** — the 25 % floor is forced even with Auto Lines OFF when
+  pressure is ≥ **57 psi** (`reflex_psi`) for 3 s, or the transducer reads
+  a fault (no reading, < 0.7 V or > 5.3 V) for 5 s. Starts ~20 s after
+  boot. Clears after 60 s of a good reading 2 psi under the threshold;
+  clearing moves nothing. Every Field A line runs 52.8–53.3 psi, idle on
   the two valves reads 58.8, and a dead head with both valves closed peaks
-  at 58.3–58.8 (2026-10-09). So the reflex also reads on while idling on
-  the guard; nothing moves then because the valves are already there.
+  at 58.3–58.8 (2026-10-09). Bench 2026-12-08: OFF with a dead transducer
+  holds both at 25 % ("target 0 held at floor 4").
+- **Field Flow** (GPM) — pump-curve flow minus recycle, 0 while stopped.
 - **Recycle Flow** (GPM) — water back to the pond from the valve
   positions: 0.0923 GPM per % open per valve (measured to 50 % total
-  only), 0 while the pump is stopped.
+  only), 0 while the pump is stopped. The flow meters will replace it.
 
-Proven on water 2026-10-09 (PLAN.md section 16): a close at the floor
-doesn't move; with Guard OFF, both valves closed and the A line switched
-off, the reflex opened both to 25 % about 21 s later with nobody touching
-anything. The blow-out doesn't involve the reflex: the transducer sits
-behind the valve that is closed for it.
+Proven on water 2026-10-09 with v2 (PLAN.md section 16): a close at the
+floor doesn't move; with the guard OFF, both valves closed and the A line
+switched off, the reflex opened both to 25 % about 21 s later with nobody
+touching anything. The blow-out doesn't involve the reflex: the
+transducer sits behind the valve that is closed for it.
 
 ## Flow calibration (reference — not used by the firmware)
 
@@ -171,84 +166,87 @@ anchors came from a sweep with a contaminated blank. Note the valve has
 *two* zeros: water stops at ~0.14 of travel (water-zero, pulse 1); the
 mechanical seat is further (seat-zero, pulse 0).
 
-## Home Assistant entities
+## Home Assistant entities (v3)
 
-- **Valve 1 / Valve 2** — native valve entities: position slider (= pulse
-  counter / 16), open / close / stop buttons
-- **Valve N Pulse Position** — integer sensor, the 0–16 pulse counter
-  (see above); **Valve N Pulse +** / **Pulse −** buttons step it, and the
-  **Valve N Pulse Target** number (config category) jumps straight to N
-- **Pump Pressure** (psi) and **Pressure Sensor Voltage** (diagnostic, for
-  calibration trimming)
-- **Valve N Full Travel Time** — per-valve calibration constant
-- **Valve N Open/Close (RELx)** switches — raw relay diagnostics
-- **Valve N Elapsed / Last Open Time / Last Close Time** — motion
-  diagnostics (verify positioning pulses without log access)
-- **Guard** (switch), **Guard Reflex Pressure** (number, config) and
-  **Guard Reflex** (problem sensor) — see
-  [Minimum-flow guard](#minimum-flow-guard); **Recycle Flow** (GPM)
-- **ICE** — the pump's in-case-of-emergency protection. The pump runs on a
-  *latching* starter loop: one break = pump off until a manual restart. So
-  the loop is opened **only on a latched pressure trip**, never by a reboot
-  or a switch. **Control Wiring Relay** is a read-only sensor of the loop
-  itself (ON = closed / pump enabled, OFF = open / tripped); **ICE Bypass**
-  is the mode switch:
-  - **ON = bypass**: loop held closed unconditionally (work on the board,
-    reboot, swap a valve). Default; remembered across reboots.
-  - **OFF = automation armed**: the relay is a debounced comparator with
-    hysteresis, like the Furnas itself — **closed while Low Trip < pressure
-    < High Trip**, open otherwise. 3 s at/above High Trip (**58 psi**,
-    decided 2026-08-26; was 65, which the pump can't reach) opens it —
-    the ICE is the pump's **only high-pressure protection**: the
-    Furnas only does low, and a dead-headed centrifugal pump draws *less*
-    current, so the thermal overloads never see it. High Trip must sit
-    below the pump's shutoff head; Low Trip defaults to
-    **0 = disabled** because low pressure is the Furnas's job (20 psi) with
-    the starter's thermal overloads behind it. (Set Low Trip > 0 to add a
-    5 s low-side trip.) Then 2 s back inside the band re-closes it. Every opening
-    latches an alert (**ICE Tripped**, reason in **ICE Status**) until
-    **ICE Reset** — the alert is the record, the loop state just follows
-    pressure. A sensor fault (transducer outside 0.7–5.3 V) holds the
-    current state and never opens the loop.
-  - **Starting the pump**: the starter is HAND–OFF–AUTO. Start in HAND
-    (circuit bypassed); once at pressure the relay is already closed, so
-    flipping through OFF to AUTO hands the pump to the circuit. The blip
-    through OFF doesn't trip anything — pressure stays above 20.
-  - **After a trip**: pump stops, pressure decays, loop stays open (status
-    shows it). Restart in HAND; as pressure passes Low Trip the relay
-    re-closes on its own; flip to AUTO. If the cause persists it simply
-    trips again.
-  - **ICE Test Mode**: the trip logic runs and reports "TEST: would trip …"
-    in ICE Status but never actuates the relay — lower the High Trip and
-    close the main valve slowly to prove it with zero risk.
-  - **Control Wiring Relay Select** picks REL5 or REL6 (spare swap without a
-    reflash); changes are make-before-break.
-  - **Wiring: NO contact, relay energized = loop closed** (decided
-    2026-08-18, fail-stop: if the control board loses power it can no longer
-    monitor pressure, so the pump stops). `ice_run_energized: "true"`.
-    Reboots and OTA do **not** blip the relay: the PCA9557 keeps its
-    outputs through an ESP reset, and the local `components/pca9554`
-    override preserves them at init instead of ESPHome's stock
-    all-outputs-low initialisation.
-  - **Feedback is pressure, not a contact**: the loop is 120 VAC and the
-    transducer already reports the truth — no pressure, no pump. **Pump
-    Running** (> 10 psi) is the derived state. After a trip, if the pump is
-    still running 120 s later the relay didn't open the loop → **ICE Trip
-    Failed** and "TRIP FAILED … swap selector" in ICE Status. (Until the
-    module is actually wired into the pump loop, every trip test will
-    report TRIP FAILED — that's the check working.)
-  - **v2 plan for ICE** (PLAN.md section 9): no high-pressure trip once
-    the relay is wired — high pressure with the guard carrying the pump
-    is an intended state, handled by the reflex. The High Trip entity is
-    still in the firmware.
-  - The valve dead-man timer and the Guard never touch these relays.
-- **Restart** — reboot the ESP; **ICE Reset** — clear a latched trip
-- WiFi RSSI, IP Address, WiFi Network, Uptime
+| Entity | What |
+|---|---|
+| **Auto Lines** (switch) | ON for Field A / B, OFF for Field C (above) |
+| **Pump Shutdown** (button) | unload, then open the ICE loop (below) |
+| **CV1 Position / CV2 Position** (%) | recycle valve positions (0 % = closed) |
+| **CV1 / CV2 Recycle Flow** (gal/min) | measured by the flow meters on D3/D4 (K = 7.5 Hz per L/min until calibrated against the known CV rate); measurement only |
+| CV1 / CV2 Meter Pulses (diagnostic) | raw pulse totals, for calibrating K |
+| **Recycle Status** (problem: OK / Problem) | Problem = an open CV's meter shows < 1 GPM for 30 s with the pump running. One CV: the other goes to 50 %. Both: keep running on the field line; Pump Shutdown only on a dead head (≥ 59.4 psi = 40 GPM for 5 s, retried every 2 min). Pump Status says which. Clears when the flow returns or the pump stops. ntfy: HA automation "Pump Monitor Alert" |
+| **Valve 1 / Valve 2** (valve) | move a CV by hand (slider = pulse counter / 16); floor applies |
+| **Pump Pressure** (psi), **Pressure Sensor Voltage** (V) | transducer |
+| **Field Flow / Recycle Flow** (GPM) | to the fields / to the pond |
+| **Pump Running** | pressure > 10 psi (5 s hysteresis) |
+| **Pump Status** (text) | Running – Auto Lines / manual lines, Stopped, STOPPING…, STOPPED by Pump Shutdown, STOP ABORTED / FAILED, SENSOR FAULT |
+| **Pump Shutdown Status** (problem: OK / Problem) | Problem = a shutdown aborted or did not take; back to OK when the pump is next seen stopped |
+| Restart, WiFi RSSI, IP, Network, Uptime | diagnostics |
 
-### Pump Unload (HA script)
+Gone in v3 (board-only or removed): the valves' raw open/close relays, Pulse ± / Pulse Target / Pulse Position, Full Travel
+Time, Guard, Guard Reflex Pressure / Guard Reflex, ICE Bypass / Test Mode /
+High Trip / Low Trip / Reset / Tripped / Trip Failed / Relay Energized,
+Control Wiring Relay, ICE Status (now Pump Status).
 
-Stopping the pump at ~60 psi blows the suction line off in the pond. Before
-a stop, press **Pump Unload** (`ha/pump-unload.yaml`, an HA script): it
+### ICE relay and Pump Shutdown
+
+The pump runs on a *latching* starter loop: one break = pump off until a
+hand restart. The relay holds the loop closed all the time and opens it
+**only for Pump Shutdown** — never for a reboot, a switch or a pressure
+reading. Low pressure is the Furnas's job (20 psi) with the starter's
+thermal overloads behind it.
+
+- **Pump Shutdown** (PLAN.md section 15; stopping at ~60 psi blew the suction
+  line off in the pond):
+  1. Both CVs full open, and the **hard line** on: AO1 → pump-controller
+     D3 (10 V, ~1 ft inside the PLC box; no HA in the path).
+     Pump-controller holds Field A lines 1–3 open while it is on, then
+     puts each back as it was. The lines are the real unload: with both
+     CVs dead the CVs do nothing.
+  2. Wait for a **valid** reading < **30 psi** (`stop_psi`; a faulted
+     transducer never counts), up to **60 s** (`unload_max_s`). It catches the dip while the
+     opened lines fill; once they are full the pressure rises again, so
+     waiting longer does not help. Still high → **STOP ABORTED**: the pump is
+     left running, the hard line drops (lines back as they were), Pump
+     Shutdown Status (Problem).
+  3. Open the loop. Pump still running 120 s later → **STOP FAILED**
+     (dead relay / module channel / wiring).
+  4. Pump stopped: the loop re-closes at once (the starter keeps the pump
+     off until a hand restart); 30 s later the hard line drops and the
+     CVs go back to Auto Lines.
+  - Wiring: Pump Monitor **AO1** → Pump Controller **D3**, and Pump
+    Monitor **GND** → Pump Controller **GND** (the input's return).
+  - Bench 2026-12-08: with no pump running it does nothing ("pump is not
+    running"). The unload path is untested until an attended stop.
+- **Starting the pump**: the starter is HAND–OFF–AUTO. Start in HAND
+  (circuit bypassed); once at pressure flip through OFF to AUTO. The blip
+  through OFF doesn't trip anything — pressure stays above 20.
+- **One relay, no selector (2026-12-08, Casey).** The loop is wired to
+  REL5's module channel only; `ice_relay: "5"` in the yaml. If that relay
+  or channel dies the pump stops (fail-stop), Casey troubleshoots, moves
+  the loop wires to the spare channel (REL6), sets `ice_relay: "6"` and
+  OTAs. Bench 2026-12-08: REL5 on at boot, relay at room temperature.
+- **Wiring: NO contact, relay energized = loop closed** (decided
+  2026-08-18, fail-stop: if the control board loses power it can no longer
+  monitor pressure, so the pump stops). `ice_run_energized: "true"`.
+  Reboots and OTA do **not** blip the relay: the PCA9557 keeps its
+  outputs through an ESP reset, and the local `components/pca9554`
+  override preserves them at init instead of ESPHome's stock
+  all-outputs-low initialisation.
+- **Pressure is the only feedback, and it can lie in winter**: ice in the
+  transducer line read up to ~101 psi with the pump off (Nov 2026); the
+  old firmware took it for a running pump and latched a false TRIP FAILED.
+  Cross-check against the Shelly's kW before trusting "running" in the
+  cold.
+- The valve dead-man timer and Auto Lines never touch this relay.
+
+### Pump Unload (HA script, superseded by Pump Shutdown)
+
+Delete it once Pump Shutdown is in (the valve entities it drives are kept, so
+it still works until then). Stopping the pump at
+~60 psi blows the suction line off in the pond. Before a stop, press
+**Pump Unload** (`ha/pump-unload.yaml`, an HA script): it
 opens all four Field A solenoids and both recycle valves fully, and waits
 up to 60 s for the starter to be flipped by hand. Once pressure is gone it
 closes the lines 30 s later; if the pump is still running after 60 s it
@@ -329,8 +327,10 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
 
 ## Repo files
 
-- `pump-monitor.yaml` — production firmware, v2 (two recycle valves, Guard
-  and reflex, ICE relay, pressure). v1 with the PID loop is on branch `pid`
+- `pump-monitor.yaml` — firmware v3 (two recycle valves, Auto Lines and
+  reflex, CV flow meters with the recycle proof, Pump Shutdown with the
+  hard-line unload, pressure). On the bench; the real board still runs
+  v2. v1 with the PID loop is on branch `pid`
 - `valve_math.h` — pulse-counter math shared by both valves
 - `components/pca9554/` — local override of ESPHome's expander driver that
   preserves relay states across reboot/OTA (keeps the ICE loop closed)
@@ -346,6 +346,8 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
 - `testing-files/pump-monitor-proof-of-concept.yaml` — single-valve bench-calibration rig this project grew
   out of (still what shipped the calibration data); other bench configs
 - `upload.sh` / `secrets.example.h` — secret-free build workflow
+- `SAFETY.md` — the v3 safety design: recycle proof, modes, leak
+  response, stopping, weekly rotation, build order
 - `PLAN.md` — the v2 design: guard, ICE policy, unload, roadmap, the
   2026-10-09 test results, and the PID history
 - `PUMP-MONITOR.md` — Casey's 2026-10-04 brain dump that PLAN.md was
@@ -354,6 +356,9 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
 - `docs/fields.md` — irrigation field layout and head counts per line/zone
   (source sketches and satellite photos live in the local, gitignored `images/`)
 - `TODO.md` — open work and the measurement history
+- `tools/gen-bench-pump-monitor.sh` — generates the bench copy
+  (`testing-files/bench-pump-monitor.yaml`, gitignored): renamed, unload
+  pointed nowhere, Bench Fake Running / Fake High Pressure switches
 - `tools/ha_pressure.py` — pulls Pump Pressure history from the HA recorder (read-only over ssh) and prints sustained plateaus, for logging line/zone pressures
 
 ## License

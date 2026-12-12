@@ -12,6 +12,13 @@
 # Irrigation pump node: two flow-control valves, pump ICE enable relay,
 # pressure sensor.
 #
+# v3 (2026-12-08, Casey): "Auto Lines" replaces Guard; the ICE pressure
+# trips (High/Low), Bypass, Test Mode and Reset are gone - low pressure is
+# the Furnas's job, and the relay is now opened ONLY by "Pump Shutdown", which
+# unloads first (PLAN.md section 15). Valve calibration, pulse controls and
+# the raw relays are board-only; HA sees CV1/CV2 %, pressure, transducer
+# volts, field and recycle GPM, pump running and status.
+#
 # Two motorized ball valves (same model, 1/2" SS, ~3.55 s travel):
 #   Valve 1: REL1 (PCA9557 IO1) = close drive, REL2 (IO2) = open drive
 #   Valve 2: REL3 (PCA9557 IO3) = close drive, REL4 (IO4) = open drive
@@ -23,8 +30,7 @@
 # open (16) and close (0) add the homing margin and land on an end-stop,
 # which resyncs the counter. The `valve` entity's position slider is the
 # same counter as a percentage (50% = pulse 8 = 0.55 + 7 x 0.2 = 1.95 s
-# from the seat); the "Pulse Position" number and Pulse +/- buttons are
-# the same counter as an integer. Pulse math lives in valve_math.h.
+# from the seat). Pulse math lives in valve_math.h.
 #
 # Board port map ("ESP32 PLC 100 V1_SCH.pdf"):
 #   Relays Q1-Q6 via PCA9557 I2C expander @ 0x1A -> ULN2003 (IO1..IO6)
@@ -47,6 +53,10 @@ substitutions:
   ota_password: "PLACEHOLDER"
   api_key: "PLACEHOLDER"
 
+  # Full travel time, both valves (same model; seat test 2026-10-08). Was a
+  # number entity; static, so it lives in the firmware now.
+  valve_travel_s: "3.55"
+
   home_margin_s: "0.25"   # extra drive past full travel when homing either
                           # direction; the end-stop switch cuts the motor
 
@@ -54,14 +64,59 @@ substitutions:
   # Field A line running (~53 psi): 5 gal in 130 s at 25 % = 2.31 GPM.
   # Measured up to 50 % total opening only; beyond that it is a guess.
   recycle_gpm_per_pct: "0.0923"
+  # Flow meters on the CV returns (SENSTREE 1/2" hall, 1-30 L/min, the
+  # FL-408 type). Pulses per second per L/min: 7.5 is the usual figure for
+  # this sensor family - NOT verified for these. Calibrate on the first
+  # recycle-only run (pump on, no line, CVs 25 % each = 2.3 GPM = 8.7 L/min
+  # per valve, bucket fit 10-01): K = pulses per second / 8.7.
+  meter_hz_per_lpm: "7.5"
+  # Recycle proof (SAFETY.md section 3): a CV commanded >= 25 % whose meter
+  # reads under noflow_gpm for noflow_s seconds (pump running) is "dead".
+  # One dead -> the other CV to one_cv_pulse (50 % = 4.6 GPM, the same as
+  # 25 % + 25 %); the dead one stays where it is (likely still open: a dead
+  # meter or a blocked line, not a closed valve). Both dead -> keep running
+  # on the field line; Pump Shutdown only on a DEAD HEAD (Casey 12-11): a
+  # valid reading >= deadhead_psi for deadhead_s. 59.4 psi = 40 GPM on the
+  # pump curve (one A/B line ~80 GPM ~53 psi; recycle only ~58.8; shutoff
+  # ~61.3). A failed shutdown is retried after deadhead_retry_s.
+  noflow_gpm: "1.0"
+  noflow_s: "30"
+  one_cv_pulse: "8"
+  deadhead_psi: "59.4"
+  deadhead_s: "5"
+  deadhead_retry_s: "120"
 
-  # GUARD: the floor both recycle valves are held at or above while the
-  # guard is active. Pulse 4 = 25 % = 2.3 GPM per valve (bucket test
-  # 2026-10-01); one valve alone is still above the pump's thermal minimum.
+  # AUTO LINES: both recycle valves sit at pulse 4 = 25 % = 2.3 GPM each
+  # (bucket test 2026-10-01) while Auto Lines is ON, and that is also the
+  # floor while ON or while the reflex is active. One valve alone is still
+  # above the pump's thermal minimum.
   guard_pulse: "4"
   # The floor in force right now. Used at the ONE choke point (the pulse
   # scripts), so nothing can command a valve below it.
-  guard_floor: "((id(guard_sw).state || id(reflex_active)) ? ${guard_pulse} : 0)"
+  guard_floor: "((id(auto_lines).state || id(reflex_active)) ? ${guard_pulse} : 0)"
+
+  # REFLEX: pressure at or above this for 3 s = no field flow -> valves to
+  # the floor, Auto Lines ON or not. Every Field A line runs 52.8-53.3 psi;
+  # idle on 25 % + 25 % is 58.8 (measured 2026-10-09). Was a number entity.
+  reflex_psi: "57.0"
+
+  # PUMP STOP (PLAN.md section 15): unload, then drop the relay only once
+  # pressure is under stop_psi (stopping at ~60 psi blew the suction line
+  # off). Unload = both CVs full open + HA asked to open Field A lines 1-3
+  # (52.9 -> 25 psi in 8 s, 2026-10-09).
+  stop_psi: "30.0"
+  # Unloaded = a VALID reading under stop_psi (a faulted transducer never
+  # counts as unloaded). Catch the DIP: newly opened lines are filling, so
+  # pressure is at its lowest for the first ~minute, then rises again as
+  # the pipe fills and the nozzles restrict (Casey 12-11). Waiting longer
+  # does not help; a stop at pressure blows the suction off.
+  reading_ok: "(!isnan(id(pump_pressure).state) && id(pressure_volts).state > 0.7f && id(pressure_volts).state < 5.3f)"
+  unloaded: "(${reading_ok} && id(pump_pressure).state < ${stop_psi})"
+  unload_max_s: "60"
+  # The unload request is a HARD LINE (Casey 12-11, "Plan B"): AO1 (GPIO18,
+  # 0/10 V) into pump-controller D3, ~1 ft inside the PLC box. No HA in the
+  # path. Pump-controller owns the lines: while D3 is on it holds Field A
+  # lines 1-3 open, then puts them back as they were.
 
   # ICE relay polarity. "true": pump loop runs through the module's NO
   # contact, relay ENERGIZED = loop closed (every ESP reboot drops the loop
@@ -71,6 +126,21 @@ substitutions:
   # to TRIP - reboots, crashes and a dead controller all leave the pump
   # running. NO is the decision (2026-08-18, fail-stop; TODO.md section 2).
   ice_run_energized: "true"
+  # The relay's state at setup, BEFORE on_boot runs: must be the "loop
+  # closed" state for the polarity above (ALWAYS_ON for "true", ALWAYS_OFF
+  # for "false"). RESTORE_DEFAULT_OFF dropped REL5 on a flash whenever the
+  # saved state was not found (new config, renamed entity), for the
+  # ~second until on_boot re-energized it - a pump kill on a latching
+  # starter (Casey saw the drop on the bench 2026-12-08). Nothing persists
+  # an open loop across a reboot on purpose: Pump Shutdown re-closes it anyway.
+  ice_boot_mode: ALWAYS_ON
+
+  # The ONE relay in the pump loop (PCA9557 pin = REL number). REL6 is the
+  # spare channel, unconfigured (off). If REL5 or its module channel dies the
+  # pump stops (fail-stop); move the loop wires to the spare, set "6" here
+  # and OTA. No runtime selector (removed 2026-12-08, Casey): one relay, one
+  # wiring, nothing to swap by mistake.
+  ice_relay: "5"
 
 esphome:
   name: pump-monitor
@@ -80,6 +150,18 @@ esphome:
   on_boot:
     priority: -100
     then:
+      # Flow meter inputs D3/D4: ESP-IDF's pulse counter driver enables the
+      # internal PULL-UP on its pins; through the board's yellow LED that
+      # holds the pin at ~1.77 V = HIGH, so the opto's HIGH pulse makes no
+      # edge (bench 12-11: dim LEDs, 0 pulses). Pull down instead: idle 0 V.
+      - lambda: |-
+          gpio_pullup_dis(GPIO_NUM_10);  gpio_pulldown_en(GPIO_NUM_10);
+          gpio_pullup_dis(GPIO_NUM_11);  gpio_pulldown_en(GPIO_NUM_11);
+          // D1/D2 (GPIO4/5) are unused: their power-on pull-up (JTAG pins)
+          // glows the yellow LED dimly. Dark = no signal. Reset clears this,
+          // so it cannot affect strapping at boot.
+          gpio_pullup_dis(GPIO_NUM_4);   gpio_pulldown_en(GPIO_NUM_4);
+          gpio_pullup_dis(GPIO_NUM_5);   gpio_pulldown_en(GPIO_NUM_5);
       # Seed every reported position from the firmware's own restored
       # globals. ESPHome's Valve::position is an uninitialized float, so on
       # a first boot with no saved valve state it reports RAM garbage
@@ -93,13 +175,12 @@ esphome:
           id(valve_2).publish_state();
           id(v1_pulse_target) = id(v1_pulse);
           id(v2_pulse_target) = id(v2_pulse);
-          id(v1_pulse_number).publish_state(id(v1_pulse));
-          id(v1_pulse_count).publish_state(id(v1_pulse));
-          id(v2_pulse_number).publish_state(id(v2_pulse));
-          id(v2_pulse_count).publish_state(id(v2_pulse));
+          id(cv1_pct).publish_state(id(v1_pulse) * 100.0f / VM_PULSE_MAX);
+          id(cv2_pct).publish_state(id(v2_pulse) * 100.0f / VM_PULSE_MAX);
       - script.execute: ice_apply
-      # GUARD: from here on the Guard switch acts, and if it restored ON
-      # the valves are brought up to the floor (no move if already there).
+      # From here on the Auto Lines switch acts. If it restored ON the
+      # valves are brought up to the floor (no move if already there); OFF
+      # leaves them where they are.
       - lambda: 'id(boot_done) = true;'
       - script.execute: guard_apply
 
@@ -113,7 +194,9 @@ wifi:
   ssid: ${wifi_ssid}
   password: ${wifi_password}
   power_save_mode: NONE
-  reboot_timeout: 15min
+  # Never self-reboot (Casey 12-11): this board guards the pump; a Wi-Fi or
+  # HA outage must not restart it (a reboot mid-shutdown loses the unload).
+  reboot_timeout: 0s
   # Fallback hotspot: if Wi-Fi is unreachable, the device broadcasts its
   # own AP so you can connect (192.168.4.1) and recover/OTA it.
   ap:
@@ -123,6 +206,7 @@ wifi:
 captive_portal:
 
 api:
+  reboot_timeout: 0s   # default 15min: HA restarting/down must not reboot us
   encryption:
     key: ${api_key}
 
@@ -179,67 +263,36 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
-  # ICE state. ice_tripped is the ALERT latch (persists; cleared by ICE
-  # Reset). ice_loop_open is the CONTROL state: set by a trip, cleared
-  # automatically once the pump is confirmed stopped (so a manual restart
-  # at the pump house works without HA) or by ICE Reset.
-  - id: ice_tripped
-    type: bool
-    restore_value: yes
-    initial_value: 'false'
+  # PUMP STOP state. ice_loop_open: the relay has the pump loop open (set
+  # by Pump Shutdown, cleared once the pump is confirmed stopped so a hand
+  # restart at the pump house works without HA). stopping: a stop is in
+  # progress (the status line belongs to it). stop_failed: alert latch,
+  # cleared when the pump is next seen stopped.
   - id: ice_loop_open
     type: bool
     restore_value: no
     initial_value: 'false'
-  - id: ice_pump_was_running
+  - id: stopping
     type: bool
     restore_value: no
     initial_value: 'false'
-  - id: ice_start_count
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: ice_stopped_count
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: ice_trip_reason
-    type: std::string
-    restore_value: no
-    initial_value: '""'
-  - id: ice_test_latched
-    type: std::string
-    restore_value: no
-    initial_value: '""'
-  - id: ice_low_armed
+  - id: stop_failed
     type: bool
     restore_value: no
     initial_value: 'false'
-  # After a trip: pressure should collapse. If the pump is still running
-  # 60 s later, the relay did not open the loop (dead relay / wiring) ->
-  # trip_failed, and the operator should swap the REL5/REL6 selector.
-  - id: ice_trip_failed
-    type: bool
+  - id: unload_t0
+    type: uint32_t
     restore_value: no
-    initial_value: 'false'
-  - id: ice_live_count
+    initial_value: '0'
+  # Recycle proof: 0 = OK, 1 = CV1 no flow (CV2 at 50 %), 2 = CV2 no flow
+  # (CV1 at 50 %), 3 = no recycle at all (Pump Shutdown run; latched until
+  # both meters flow again or the pump is seen stopped).
+  - id: recycle_state
     type: int
     restore_value: no
     initial_value: '0'
-  - id: ice_high_count
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: ice_low_count
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: ice_run_count
-    type: int
-    restore_value: no
-    initial_value: '0'
-  # GUARD state. reflex_active: pressure (or a dead transducer) says the
-  # pump has no field flow, so the floor is forced even with Guard OFF.
+  # REFLEX state. reflex_active: pressure (or a dead transducer) says the
+  # pump has no field flow, so the floor is forced even with Auto Lines OFF.
   - id: boot_done
     type: bool
     restore_value: no
@@ -271,10 +324,10 @@ globals:
     initial_value: '0'
 
 switch:
-  # Raw relay switches - diagnostics / manual override. The valve entities
-  # and pulse numbers are the normal interface.
+  # Raw relay switches - board only (internal). The pulse scripts drive them.
   - platform: gpio
     name: "Valve 1 Close (REL1)"
+    internal: true
     id: v1_close
     restore_mode: ALWAYS_OFF
     pin:
@@ -293,13 +346,12 @@ switch:
           if (id(v1_timing) == 1) {
             float t = (millis() - id(v1_t_start)) / 1000.0f;
             id(v1_timing) = 0;
-            id(v1_elapsed).publish_state(t);
-            id(v1_last_close_time).publish_state(t);
             ESP_LOGI("valve1", "CLOSE energized for %.2f s", t);
           }
 
   - platform: gpio
     name: "Valve 1 Open (REL2)"
+    internal: true
     id: v1_open
     restore_mode: ALWAYS_OFF
     pin:
@@ -318,13 +370,12 @@ switch:
           if (id(v1_timing) == 2) {
             float t = (millis() - id(v1_t_start)) / 1000.0f;
             id(v1_timing) = 0;
-            id(v1_elapsed).publish_state(t);
-            id(v1_last_open_time).publish_state(t);
             ESP_LOGI("valve1", "OPEN energized for %.2f s", t);
           }
 
   - platform: gpio
     name: "Valve 2 Close (REL3)"
+    internal: true
     id: v2_close
     restore_mode: ALWAYS_OFF
     pin:
@@ -343,13 +394,12 @@ switch:
           if (id(v2_timing) == 1) {
             float t = (millis() - id(v2_t_start)) / 1000.0f;
             id(v2_timing) = 0;
-            id(v2_elapsed).publish_state(t);
-            id(v2_last_close_time).publish_state(t);
             ESP_LOGI("valve2", "CLOSE energized for %.2f s", t);
           }
 
   - platform: gpio
     name: "Valve 2 Open (REL4)"
+    internal: true
     id: v2_open
     restore_mode: ALWAYS_OFF
     pin:
@@ -368,102 +418,57 @@ switch:
           if (id(v2_timing) == 2) {
             float t = (millis() - id(v2_t_start)) / 1000.0f;
             id(v2_timing) = 0;
-            id(v2_elapsed).publish_state(t);
-            id(v2_last_open_time).publish_state(t);
             ESP_LOGI("valve2", "OPEN energized for %.2f s", t);
           }
 
-  # ICE (in-case-of-emergency) pump protection: REL5/REL6 drive an external
-  # 2-relay module in line with the pump's latching starter loop. ONE break
-  # of that loop = pump off until someone restarts it by hand, so the loop
-  # is opened ONLY on a latched pressure trip - never for a reboot or a
-  # switch. Only ONE relay is in service; the other is a spare selected via
-  # "Control Wiring Relay Select" (no OTA needed if one dies).
+  # ICE (in-case-of-emergency) pump protection: REL${ice_relay} drives one
+  # channel of an external 2-relay module in line with the pump's latching
+  # starter loop. ONE break of that loop = pump off until someone restarts
+  # it by hand, so the loop is opened ONLY by Pump Shutdown, after the unload -
+  # never for a reboot or a switch.
   - platform: gpio
-    id: ice_rel5
-    name: "ICE REL5 (raw)"
+    id: ice_rel
+    name: "ICE REL${ice_relay} (raw)"
     internal: true
-    restore_mode: RESTORE_DEFAULT_OFF
+    restore_mode: ${ice_boot_mode}
     pin:
       pca9554: relay_expander
-      number: 5
+      number: ${ice_relay}
       mode: OUTPUT
 
-  - platform: gpio
-    id: ice_rel6
-    name: "ICE REL6 (raw)"
-    internal: true
-    restore_mode: RESTORE_DEFAULT_OFF
-    pin:
-      pca9554: relay_expander
-      number: 6
-      mode: OUTPUT
-
-  # ON  = BYPASS: loop held closed unconditionally (work on the board,
-  #       reboot, change a valve). Default, and remembered across reboots.
-  # OFF = AUTOMATION ARMED: loop still closed; opened only by a pressure
-  #       trip (see ICE High/Low Trip). Turning this OFF never cuts power.
-  # The actual loop state is the read-only "Control Wiring Relay" sensor.
+  # ---- AUTO LINES (was Guard) ----
+  # ON  = automated lines (Field A, Field B: solenoids that can close by
+  #       themselves): both CVs go to 25 % and are held there (the floor).
+  # OFF = manual lines (Field C): both CVs close. The reflex still opens
+  #       them to 25 % if pressure says there is no field flow.
+  # Remembered across reboots; defaults ON (the safe side).
   - platform: template
-    name: "ICE Bypass"
-    id: ice_bypass
-    icon: "mdi:shield-check"
+    name: "Auto Lines"
+    id: auto_lines
+    icon: "mdi:sprinkler-variant"
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
     on_turn_on:
-      - script.execute: ice_apply
-    on_turn_off:
-      - script.execute: ice_apply
-
-  # Test mode: the trip logic runs and reports in "ICE Status" ("TEST:
-  # would trip ...") but the relay is never actuated. Use with a lowered
-  # High Trip and a slow main-valve closure to prove the logic safely.
-  - platform: template
-    name: "ICE Test Mode"
-    id: ice_test_mode
-    icon: "mdi:test-tube"
-    optimistic: true
-    restore_mode: RESTORE_DEFAULT_OFF
-    entity_category: config
-
-  # ---- GUARD (minimum-flow guard) ----
-  # ON  = both recycle valves are held at or above pulse ${guard_pulse}
-  #       (25 %). A "close" from HA or a Pulse - stops at the floor. This is the state for solenoid lines, small sets and
-  #       nothing running. Default, and remembered across reboots.
-  # OFF = no floor: the valves may be closed (a big manual line is open
-  #       and cannot shut by itself). Turning it OFF moves nothing. The
-  #       reflex (Guard Reflex Pressure) still forces the floor.
-  - platform: template
-    name: "Guard"
-    id: guard_sw
-    icon: "mdi:shield-sync"
-    optimistic: true
-    restore_mode: RESTORE_DEFAULT_ON
-    on_turn_on:
-      # The switch restores during setup, before the valves are seeded -
-      # on_boot runs guard_apply itself once that is done.
+      # Restores during setup, before the valves are seeded - on_boot runs
+      # guard_apply itself once that is done.
       - if:
           condition:
             lambda: 'return id(boot_done);'
           then:
-            - script.execute: guard_apply
+            - script.execute: auto_apply
+    on_turn_off:
+      - if:
+          condition:
+            lambda: 'return id(boot_done);'
+          then:
+            - script.execute: auto_apply
 
-select:
-  - platform: template
-    name: "Control Wiring Relay Select"
-    id: ice_select
-    options: ["REL5", "REL6"]
-    initial_option: "REL5"
-    optimistic: true
-    restore_value: true
-    entity_category: config
-    icon: "mdi:swap-horizontal"
-    on_value:
-      # Re-drive the loop state onto the newly selected relay
-      # (make-before-break inside ice_apply).
-      - script.execute: ice_apply
-
-# Native HA valve entities. Position slider = pulse counter / 16 (50% =
+# Valve entities: the manual way to move a CV (Casey 2026-12-08: "it may be
+# necessary to move the valves"). Same names as v2, so HA's entity ids
+# (valve.pump_monitor_valve_1/2) and the scripts that use them keep working.
+# The Auto Lines / reflex floor still applies: with Auto Lines ON a close
+# stops at 25 %. Toggling Auto Lines puts them back to 25 % / closed.
+# Position = pulse counter / 16 (50% =
 # pulse 8). open = 16 (end-stop), close = 0 (SEAT - with a single valve,
 # pump off only!), stop = relays off. Every command is a plain pulse move
 # from the current counter. restore_mode RESTORE: the ball doesn't move on
@@ -524,211 +529,19 @@ valve:
       - switch.turn_off: v2_close
 
 button:
-  # Pulse +/- : step the pulse counter by one. Each press advances the
-  # LAST REQUESTED target (not the current position), so rapid presses
-  # accumulate correctly while a move is still in flight (queued script).
+  # Unload, then stop the pump (PLAN.md section 15, script pump_stop).
   - platform: template
-    name: "Valve 1 Pulse +"
-    icon: "mdi:plus-box"
+    name: "Pump Shutdown"
+    icon: "mdi:pump-off"
     on_press:
-      - lambda: |-
-          int t = id(v1_pulse_target) + 1;
-          if (t > VM_PULSE_MAX) t = VM_PULSE_MAX;
-          id(v1_pulse_target) = t;
-      - script.execute: v1_pulse_go
-
-  - platform: template
-    name: "Valve 1 Pulse -"
-    icon: "mdi:minus-box"
-    on_press:
-      - lambda: |-
-          int t = id(v1_pulse_target) - 1;
-          if (t < 0) t = 0;
-          id(v1_pulse_target) = t;
-      - script.execute: v1_pulse_go
-
-  - platform: template
-    name: "Valve 2 Pulse +"
-    icon: "mdi:plus-box"
-    on_press:
-      - lambda: |-
-          int t = id(v2_pulse_target) + 1;
-          if (t > VM_PULSE_MAX) t = VM_PULSE_MAX;
-          id(v2_pulse_target) = t;
-      - script.execute: v2_pulse_go
-
-  - platform: template
-    name: "Valve 2 Pulse -"
-    icon: "mdi:minus-box"
-    on_press:
-      - lambda: |-
-          int t = id(v2_pulse_target) - 1;
-          if (t < 0) t = 0;
-          id(v2_pulse_target) = t;
-      - script.execute: v2_pulse_go
-
-  # Clears the latched alerts (real or test). The loop itself follows
-  # pressure; a manual restart re-closes it as pressure passes Low Trip.
-  - platform: template
-    name: "ICE Reset"
-    icon: "mdi:restart-alert"
-    on_press:
-      - lambda: |-
-          id(ice_tripped) = false;
-          id(ice_loop_open) = false;
-          id(ice_trip_reason) = "";
-          id(ice_test_latched) = "";
-          id(ice_trip_failed) = false;
-          id(ice_live_count) = 0;
-          id(ice_stopped_count) = 0;
-          id(ice_start_count) = 0;
-          id(ice_low_armed) = false;
-          id(ice_high_count) = 0;
-          id(ice_low_count) = 0;
-          id(ice_run_count) = 0;
-          ESP_LOGW("ice", "Trip reset by user");
-      - script.execute: ice_apply
+      - script.execute: pump_stop
 
   - platform: restart
     name: "Restart"
     icon: "mdi:restart"
 
-number:
-  # THE per-valve calibration constant: full travel time, measured with the
-  # seat test (drive closed onto the seat, then time open-to-endstop;
-  # travel is symmetric). All homing drives and position pulses scale from
-  # this at runtime - a replacement valve of the same model only needs
-  # this number changed.
-  - platform: template
-    name: "Valve 1 Full Travel Time"
-    id: v1_travel_time
-    unit_of_measurement: "s"
-    min_value: 2.0
-    max_value: 6.0
-    step: 0.01
-    initial_value: 3.55
-    optimistic: true
-    restore_value: true
-    entity_category: config
-    mode: box
-
-  - platform: template
-    name: "Valve 2 Full Travel Time"
-    id: v2_travel_time
-    unit_of_measurement: "s"
-    min_value: 2.0
-    max_value: 6.0
-    step: 0.01
-    initial_value: 3.55
-    optimistic: true
-    restore_value: true
-    entity_category: config
-    mode: box
-
-  # ICE band: relay closed while Low Trip < p < High Trip. Below low for
-  # 5 s or above high for 3 s opens it; back in band for 2 s re-closes it.
-  # The ICE is the ONLY high-pressure protection: the Furnas only does low,
-  # and a dead-headed centrifugal pump draws LESS current so the thermal
-  # overloads never see it. Goulds 3656 1-1/2x2-6, 5-15/16" impeller,
-  # 3500 RPM; the pump sits ~1 ft below the pond surface (pickup is 10 ft
-  # down, which adds no head), so suction adds only ~0.4 psi at the gauge:
-  # measured curve psi = 61.3 - 0.001165 * GPM^2 (fit 2026-08-25), so ~50 psi
-  # @ 100 GPM; a real dead head peaked at 58.3-58.8 psi (2026-10-09). The
-  # published curve (~65 psi shutoff) is never reached. High Trip 58 psi
-  # (Casey, 2026-08-26; was 65, which the pump could never reach).
-  # Low Trip defaults to 0 = DISABLED: the ICE is the HIGH-pressure guard;
-  # low pressure is the Furnas's job (20 psi) with the starter's thermal
-  # overloads behind it - no second device arguing about low pressure.
-  # Pump -> Furnas -> Relay in series in the 120 VAC starter loop; the
-  # starter's MANUAL position bypasses the circuit for starting.
-  - platform: template
-    name: "ICE High Trip"
-    id: ice_high_trip
-    unit_of_measurement: "psi"
-    icon: "mdi:gauge-full"
-    entity_category: config
-    min_value: 30
-    max_value: 120
-    step: 1
-    initial_value: 58
-    optimistic: true
-    restore_value: true
-    mode: box
-
-  - platform: template
-    name: "ICE Low Trip"
-    id: ice_low_trip
-    unit_of_measurement: "psi"
-    icon: "mdi:gauge-empty"
-    entity_category: config
-    min_value: 0
-    max_value: 50
-    step: 1
-    initial_value: 0
-    optimistic: true
-    restore_value: true
-    mode: box
-
-  # GUARD reflex threshold. Pressure at or above this for 3 s means the
-  # pump has lost its field flow -> both valves to the floor, Guard ON or
-  # not. Measured 2026-10-09: every Field A line runs 52.8-53.3 (54.7
-  # with the valves closed); no field flow with both valves at 25 % idles
-  # at 58.8, so it also reads tripped while idling on the guard (valves
-  # already there, nothing moves). 110 = never (the sensor clamps
-  # there). The air blow-out does not reach the transducer (it is behind
-  # the valve closed for it), so nothing needs changing for that.
-  - platform: template
-    name: "Guard Reflex Pressure"
-    id: reflex_psi
-    unit_of_measurement: "psi"
-    icon: "mdi:shield-alert"
-    entity_category: config
-    min_value: 45
-    max_value: 110
-    step: 0.5
-    initial_value: 57
-    optimistic: true
-    restore_value: true
-    mode: box
-
-  # Pulse target (0..16): direct "jump to N" - pulses the valve from its
-  # current counter to N in ONE continuous drive. The everyday controls are
-  # the Pulse +/- buttons; this lives in the config category. (HA number
-  # entities are floats, hence the separate integer Pulse Position sensor.)
-  - platform: template
-    name: "Valve 1 Pulse Target"
-    id: v1_pulse_number
-    icon: "mdi:target"
-    entity_category: config
-    min_value: 0
-    max_value: 16
-    step: 1
-    mode: box
-    update_interval: never
-    set_action:
-      - globals.set:
-          id: v1_pulse_target
-          value: !lambda 'return (int) x;'
-      - script.execute: v1_pulse_go
-
-  - platform: template
-    name: "Valve 2 Pulse Target"
-    id: v2_pulse_number
-    icon: "mdi:target"
-    entity_category: config
-    min_value: 0
-    max_value: 16
-    step: 1
-    mode: box
-    update_interval: never
-    set_action:
-      - globals.set:
-          id: v2_pulse_target
-          value: !lambda 'return (int) x;'
-      - script.execute: v2_pulse_go
-
 script:
-  # ---- Pulse positioning (valve entity, Pulse Target, Pulse +/-, guard) ----
+  # ---- Pulse positioning (Auto Lines, reflex, Pump Shutdown) ----
   # Moves from the current counter to the target in one continuous pulse
   # (no re-home). Queued: rapid +/+/+ presses each run in order, and each
   # run latches the latest target when it STARTS (vN_pulse_run), so the
@@ -758,7 +571,7 @@ script:
             - switch.turn_off: v1_close
             - switch.turn_on: v1_open
             - delay: !lambda |-
-                float T = id(v1_travel_time).state;
+                float T = ${valve_travel_s};
                 float s = vm_pulse_to_open_s(id(v1_pulse_run), T) - vm_pulse_to_open_s(id(v1_pulse), T);
                 if (id(v1_pulse_run) >= VM_PULSE_MAX) s += ${home_margin_s};
                 ESP_LOGI("valve1", "Pulse %d -> %d: %.0f ms open", id(v1_pulse), id(v1_pulse_run), s * 1000.0f);
@@ -771,7 +584,7 @@ script:
             - switch.turn_off: v1_open
             - switch.turn_on: v1_close
             - delay: !lambda |-
-                float T = id(v1_travel_time).state;
+                float T = ${valve_travel_s};
                 float s = vm_pulse_to_open_s(id(v1_pulse), T) - vm_pulse_to_open_s(id(v1_pulse_run), T);
                 if (id(v1_pulse_run) <= 0) s += ${home_margin_s};
                 ESP_LOGI("valve1", "Pulse %d -> %d: %.0f ms close", id(v1_pulse), id(v1_pulse_run), s * 1000.0f);
@@ -779,8 +592,7 @@ script:
             - switch.turn_off: v1_close
       - lambda: |-
           id(v1_pulse) = id(v1_pulse_run);
-          id(v1_pulse_number).publish_state(id(v1_pulse));
-          id(v1_pulse_count).publish_state(id(v1_pulse));
+          id(cv1_pct).publish_state(id(v1_pulse) * 100.0f / VM_PULSE_MAX);
           id(valve_1).position = id(v1_pulse) / (float) VM_PULSE_MAX;
           id(valve_1).publish_state();
 
@@ -806,7 +618,7 @@ script:
             - switch.turn_off: v2_close
             - switch.turn_on: v2_open
             - delay: !lambda |-
-                float T = id(v2_travel_time).state;
+                float T = ${valve_travel_s};
                 float s = vm_pulse_to_open_s(id(v2_pulse_run), T) - vm_pulse_to_open_s(id(v2_pulse), T);
                 if (id(v2_pulse_run) >= VM_PULSE_MAX) s += ${home_margin_s};
                 ESP_LOGI("valve2", "Pulse %d -> %d: %.0f ms open", id(v2_pulse), id(v2_pulse_run), s * 1000.0f);
@@ -819,7 +631,7 @@ script:
             - switch.turn_off: v2_open
             - switch.turn_on: v2_close
             - delay: !lambda |-
-                float T = id(v2_travel_time).state;
+                float T = ${valve_travel_s};
                 float s = vm_pulse_to_open_s(id(v2_pulse), T) - vm_pulse_to_open_s(id(v2_pulse_run), T);
                 if (id(v2_pulse_run) <= 0) s += ${home_margin_s};
                 ESP_LOGI("valve2", "Pulse %d -> %d: %.0f ms close", id(v2_pulse), id(v2_pulse_run), s * 1000.0f);
@@ -827,35 +639,128 @@ script:
             - switch.turn_off: v2_close
       - lambda: |-
           id(v2_pulse) = id(v2_pulse_run);
-          id(v2_pulse_number).publish_state(id(v2_pulse));
-          id(v2_pulse_count).publish_state(id(v2_pulse));
+          id(cv2_pct).publish_state(id(v2_pulse) * 100.0f / VM_PULSE_MAX);
           id(valve_2).position = id(v2_pulse) / (float) VM_PULSE_MAX;
           id(valve_2).publish_state();
 
   # Drive the ICE relay to the current loop state. Loop is CLOSED (pump may
-  # run) unless a real trip is latched and bypass is off. Polarity per
-  # ice_run_energized. Make-before-break across the REL5/REL6 selector.
+  # run) unless Pump Shutdown has opened it. Polarity per ice_run_energized.
   - id: ice_apply
     mode: restart
     then:
       - lambda: |-
-          bool loop_closed = id(ice_bypass).state || !id(ice_loop_open);
+          bool loop_closed = !id(ice_loop_open);
           bool energize = loop_closed ? ${ice_run_energized} : !${ice_run_energized};
-          bool use5 = id(ice_select).active_index().value_or(0) == 0;
-          if (energize) {
-            if (use5) { id(ice_rel5).turn_on();  id(ice_rel6).turn_off(); }
-            else      { id(ice_rel6).turn_on();  id(ice_rel5).turn_off(); }
-          } else {
-            id(ice_rel5).turn_off();
-            id(ice_rel6).turn_off();
-          }
-          id(ice_loop_closed).publish_state(loop_closed);
-          id(ice_relay_energized).publish_state(energize);
-          ESP_LOGI("ice", "loop %s (relay %s, %s)", loop_closed ? "CLOSED" : "OPEN",
-                   energize ? "energized" : "released", use5 ? "REL5" : "REL6");
+          if (energize) id(ice_rel).turn_on(); else id(ice_rel).turn_off();
+          ESP_LOGI("ice", "loop %s (REL${ice_relay} %s)", loop_closed ? "CLOSED" : "OPEN",
+                   energize ? "energized" : "released");
 
-  # GUARD: bring both valves up to the floor in force (no-op when the
-  # floor is 0 or they are already at/above it). Never closes anything.
+  # AUTO LINES: put both CVs where the switch says - 25 % when ON, closed
+  # when OFF (the floor still holds them at 25 % while the reflex is
+  # active). Not while a Pump Shutdown is unloading.
+  - id: auto_apply
+    mode: restart
+    then:
+      - lambda: |-
+          if (id(stopping)) return;
+          int t = id(auto_lines).state ? ${guard_pulse} : 0;
+          // Closing for manual lines: nothing left to prove.
+          if (t == 0 && !id(reflex_active)) id(recycle_state) = 0;
+          // One CV dead: the other carries the recycle alone at 50 %.
+          int t1 = t, t2 = t;
+          if (id(recycle_state) == 1) t2 = std::max(t2, ${one_cv_pulse});
+          if (id(recycle_state) == 2) t1 = std::max(t1, ${one_cv_pulse});
+          ESP_LOGI("auto", "Auto Lines %s - CVs to pulse %d / %d", id(auto_lines).state ? "ON" : "OFF", t1, t2);
+          id(v1_pulse_target) = t1; id(v1_pulse_go).execute();
+          id(v2_pulse_target) = t2; id(v2_pulse_go).execute();
+
+  # PUMP STOP (PLAN.md section 15). Every commanded stop unloads first.
+  #   1. CVs full open; hard line to pump-controller to open Field A
+  #      lines 1-3 (Casey 12-11;
+  #      52.9 -> 25 psi in 8 s, 10-09). The lines are the real unload: when
+  #      both CVs are dead (the recycle-proof caller) opening them does
+  #      nothing. Hard line or pump-controller dead -> ABORT below.
+  #   2. Wait for a valid reading < ${stop_psi} psi, up to ${unload_max_s} s.
+  #      Still high -> ABORT: pump left running, request released (lines
+  #      back as they were), alert.
+  #   3. Open the loop (relay). Pump still running 120 s later -> STOP
+  #      FAILED alert (dead relay / module channel / wiring).
+  #   4. Pump stopped (< 10 psi): loop re-closed at once (the latching
+  #      starter keeps the pump off until a hand restart); 30 s later the
+  #      request is released (lines back as they were) and the CVs go back
+  #      to Auto Lines. No HA anywhere in this sequence.
+  - id: pump_stop
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: 'return !id(pump_running).state;'
+          then:
+            - logger.log:
+                level: WARN
+                tag: stop
+                format: "Pump Shutdown: pump is not running - nothing to do"
+          else:
+            - lambda: |-
+                id(stopping) = true;
+                // stop_failed is NOT cleared here: a retry after an abort
+                // keeps the Problem until the pump is seen stopped.
+                id(pump_status).publish_state("STOPPING - unloading (CVs open, Field A lines 1-3 via hard line)");
+                ESP_LOGW("stop", "Pump Shutdown: unloading at %.1f psi", id(pump_pressure).state);
+                id(v1_pulse_target) = VM_PULSE_MAX; id(v1_pulse_go).execute();
+                id(v2_pulse_target) = VM_PULSE_MAX; id(v2_pulse_go).execute();
+                id(unload_t0) = millis();
+            - output.turn_on: unload_hardline
+            - wait_until:
+                condition:
+                  lambda: 'return ${unloaded};'
+                timeout: ${unload_max_s}s
+            - if:
+                condition:
+                  lambda: 'return !${unloaded};'
+                then:
+                  - lambda: |-
+                      char buf[160];
+                      snprintf(buf, sizeof(buf), "STOP ABORTED - still %.1f psi after %d s of unload (hard line to pump-controller? Field A lines open? transducer OK?) - pump left running", id(pump_pressure).state, ${unload_max_s});
+                      ESP_LOGE("stop", "%s", buf);
+                      id(stop_failed) = true;
+                      id(pump_status).publish_state(buf);
+                  - output.turn_off: unload_hardline
+                  - lambda: 'id(stopping) = false;'
+                  - script.execute: auto_apply
+                else:
+                  - lambda: |-
+                      ESP_LOGW("stop", "Pump Shutdown: %.1f psi - opening the pump loop", id(pump_pressure).state);
+                      id(ice_loop_open) = true;
+                      id(pump_status).publish_state("STOPPING - loop open, waiting for the pump to stop");
+                  - script.execute: ice_apply
+                  - wait_until:
+                      condition:
+                        lambda: 'return !id(pump_running).state;'
+                      timeout: 120s
+                  - if:
+                      condition:
+                        lambda: 'return id(pump_running).state;'
+                      then:
+                        - lambda: |-
+                            id(stop_failed) = true;
+                            id(pump_status).publish_state("STOP FAILED - pump still running 120 s after the loop opened - check relay / module channel");
+                            ESP_LOGE("stop", "STOP FAILED - pump still running 120 s after the loop opened");
+                        - wait_until:
+                            condition:
+                              lambda: 'return !id(pump_running).state;'
+                  - lambda: |-
+                      id(ice_loop_open) = false;
+                      ESP_LOGW("stop", "Pump stopped - loop re-closed (restart by hand)");
+                      id(pump_status).publish_state("STOPPED by Pump Shutdown - restart by hand");
+                  - script.execute: ice_apply
+                  - delay: 30s
+                  - output.turn_off: unload_hardline
+                  - lambda: 'id(stopping) = false;'
+                  - script.execute: auto_apply
+
+  # REFLEX / boot: bring both valves up to the floor in force (no-op when
+  # the floor is 0 or they are already at/above it). Never closes anything.
   - id: guard_apply
     mode: restart
     then:
@@ -912,7 +817,6 @@ sensor:
     unit_of_measurement: "V"
     accuracy_decimals: 3
     icon: "mdi:sine-wave"
-    entity_category: diagnostic
     filters:
       - multiply: 3.094
       - sliding_window_moving_average:
@@ -935,21 +839,44 @@ sensor:
           min_value: 0
           max_value: 110
 
-  # The pulse counter as HA sees it - a true integer sensor ("3", never
-  # "3.0"). Controlled by the Pulse +/- buttons (or the Pulse Target number
-  # for a direct jump).
+  # Recycle valve positions as HA sees them: pulse counter / 16 as % (0 = closed).
   - platform: template
-    name: "Valve 1 Pulse Position"
-    id: v1_pulse_count
-    icon: "mdi:counter"
+    name: "CV1 Position"
+    id: cv1_pct
+    unit_of_measurement: "%"
+    icon: "mdi:valve"
     accuracy_decimals: 0
     update_interval: never
   - platform: template
-    name: "Valve 2 Pulse Position"
-    id: v2_pulse_count
-    icon: "mdi:counter"
+    name: "CV2 Position"
+    id: cv2_pct
+    unit_of_measurement: "%"
+    icon: "mdi:valve"
     accuracy_decimals: 0
     update_interval: never
+
+  # Water to the fields: pump-curve flow minus recycle. Curve fit
+  # 2026-08-25: psi = 61.3 - 0.001165 * GPM^2 (capped at 150 GPM, the
+  # measured part ends near 110). Zero while the pump is stopped.
+  - platform: template
+    name: "Field Flow"
+    id: field_gpm
+    unit_of_measurement: "gal/min"
+    device_class: volume_flow_rate
+    state_class: measurement
+    icon: "mdi:sprinkler"
+    accuracy_decimals: 1
+    update_interval: 2s
+    lambda: |-
+      if (!id(pump_running).state) return 0.0f;
+      float d = 61.3f - id(pump_pressure).state;
+      float q = d > 0 ? sqrtf(d / 0.001165f) : 0.0f;
+      if (q > 150.0f) q = 150.0f;
+      float r = id(recycle_gpm).state;
+      if (isnan(r)) r = 0.0f;
+      return q > r ? q - r : 0.0f;
+    filters:
+      - delta: 0.2
 
   # Water going back to the pond through the two recycle valves, from the
   # valve positions (not measured flow): ${recycle_gpm_per_pct} GPM per % open, per valve.
@@ -970,93 +897,77 @@ sensor:
     filters:
       - delta: 0.05
 
-  # ---- Per-valve motion diagnostics ----
-  # Live stopwatch while a relay is energized (freezes at the final
-  # value), plus the last pulse durations - verify positioning from HA
-  # without log access.
-  - platform: template
-    name: "Valve 1 Elapsed"
-    id: v1_elapsed
-    unit_of_measurement: "s"
+  # Recycle flow MEASURED (SAFETY.md section 3; wiring in
+  # docs/pump-monitor-schematic.html): one meter per CV return, sensor
+  # powered from 10V OUT, signal into the opto inputs D3 (GPIO10) / D4
+  # (GPIO11). Measurement only so far - nothing acts on these yet.
+  # NOT D1/D2 (GPIO4/5): C6 strapping pins, and they failed on the bench
+  # (12-11) - most likely the pulse-counter pull-up (see on_boot), found
+  # later; not retested. D3 -> GPIO10 counts with the pull-down fix.
+  # Board input: the D terminal must be driven HIGH (10 V on D3 -> GPIO10
+  # HIGH, bench 12-11), so the meter must SOURCE current. The opto output
+  # drives the GPIO HIGH; do not add an internal pull-up.
+  # The totals are raw pulses, for the bucket calibration of K.
+  - platform: pulse_counter
+    name: "CV1 Recycle Flow"
+    id: cv1_meter_gpm
+    pin: {number: GPIO10, mode: {input: true}}   # D3. No pull-up: the board sets the idle level
+    count_mode: {rising_edge: INCREMENT, falling_edge: DISABLE}
+    update_interval: 2s
+    unit_of_measurement: "gal/min"
+    device_class: volume_flow_rate
+    state_class: measurement
+    icon: "mdi:water-sync"
     accuracy_decimals: 2
-    update_interval: never
-    entity_category: diagnostic
-  - platform: template
-    name: "Valve 1 Last Open Time"
-    id: v1_last_open_time
-    unit_of_measurement: "s"
+    filters:
+      - lambda: 'return x / (${meter_hz_per_lpm} * 60.0f * 3.78541f);'
+    total:
+      name: "CV1 Meter Pulses"
+      entity_category: diagnostic
+      unit_of_measurement: "pulses"
+  - platform: pulse_counter
+    name: "CV2 Recycle Flow"
+    id: cv2_meter_gpm
+    pin: {number: GPIO11, mode: {input: true}}   # D4. No pull-up: the board sets the idle level
+    count_mode: {rising_edge: INCREMENT, falling_edge: DISABLE}
+    update_interval: 2s
+    unit_of_measurement: "gal/min"
+    device_class: volume_flow_rate
+    state_class: measurement
+    icon: "mdi:water-sync"
     accuracy_decimals: 2
-    update_interval: never
-    entity_category: diagnostic
-  - platform: template
-    name: "Valve 1 Last Close Time"
-    id: v1_last_close_time
-    unit_of_measurement: "s"
-    accuracy_decimals: 2
-    update_interval: never
-    entity_category: diagnostic
+    filters:
+      - lambda: 'return x / (${meter_hz_per_lpm} * 60.0f * 3.78541f);'
+    total:
+      name: "CV2 Meter Pulses"
+      entity_category: diagnostic
+      unit_of_measurement: "pulses"
 
-  - platform: template
-    name: "Valve 2 Elapsed"
-    id: v2_elapsed
-    unit_of_measurement: "s"
-    accuracy_decimals: 2
-    update_interval: never
-    entity_category: diagnostic
-  - platform: template
-    name: "Valve 2 Last Open Time"
-    id: v2_last_open_time
-    unit_of_measurement: "s"
-    accuracy_decimals: 2
-    update_interval: never
-    entity_category: diagnostic
-  - platform: template
-    name: "Valve 2 Last Close Time"
-    id: v2_last_close_time
-    unit_of_measurement: "s"
-    accuracy_decimals: 2
-    update_interval: never
-    entity_category: diagnostic
+output:
+  # PLAN B hard line to pump-controller D3 (see stop_psi). AO1 is
+  # GPIO18 PWM -> LM224: a steady HIGH = ~10 V out. Low at boot and reset,
+  # so a rebooting board never asks for lines.
+  - platform: gpio
+    id: unload_hardline
+    pin: GPIO18
 
 binary_sensor:
-  # The pump control loop as the pump sees it: ON = closed (pump enabled),
-  # OFF = open (tripped). True for either NO or NC wiring.
   - platform: template
-    name: "Control Wiring Relay"
-    id: ice_loop_closed
-    device_class: power
-    icon: "mdi:electric-switch"
-
-  # Raw coil state of the selected ICE relay (bench diagnostics).
-  - platform: template
-    name: "ICE Relay Energized"
-    id: ice_relay_energized
-    icon: "mdi:electric-switch-closed"
-    entity_category: diagnostic
-
-  - platform: template
-    name: "ICE Tripped"
-    id: ice_tripped_sensor
-    device_class: problem
-    icon: "mdi:alert-octagon"
-    lambda: 'return id(ice_tripped);'
-
-  # GUARD: ON while the reflex is forcing the floor.
-  - platform: template
-    name: "Guard Reflex"
-    id: reflex_sensor
-    device_class: problem
-    icon: "mdi:shield-alert"
-    lambda: 'return id(reflex_active);'
-
-  - platform: template
-    name: "ICE Trip Failed"
+    name: "Pump Shutdown Status"
     device_class: problem
     icon: "mdi:alert-decagram"
-    lambda: 'return id(ice_trip_failed);'
+    lambda: 'return id(stop_failed);'
 
-  # The real feedback for the whole ICE chain: pressure. No pressure = no
-  # pump. (> 10 psi with 5 s hysteresis.)
+  # Problem = a CV is open but its meter shows no flow (see the recycle
+  # proof interval). Pump Status says which and what was done.
+  - platform: template
+    name: "Recycle Status"
+    device_class: problem
+    icon: "mdi:water-sync"
+    lambda: 'return id(recycle_state) != 0;'
+
+  # The real feedback for the pump: pressure. No pressure = no pump.
+  # (> 10 psi with 5 s hysteresis.)
   - platform: template
     name: "Pump Running"
     id: pump_running
@@ -1069,9 +980,9 @@ binary_sensor:
 
 text_sensor:
   - platform: template
-    name: "ICE Status"
-    id: ice_status
-    icon: "mdi:shield-half-full"
+    name: "Pump Status"
+    id: pump_status
+    icon: "mdi:pump"
     update_interval: never
 
   - platform: wifi_info
@@ -1085,99 +996,105 @@ text_sensor:
       entity_category: diagnostic
 
 interval:
-  # ICE evaluation, once a second. Plain comparator with hysteresis, like
-  # the Furnas itself: the relay is CLOSED while Low Trip < p < High Trip
-  # and OPEN otherwise (debounced). Starting is done with the starter in
-  # MANUAL (circuit bypassed); once at pressure the relay is already closed
-  # and the starter is flipped to AUTO. Alerts latch until ICE Reset.
+  # Pump Status line, once a second (a running Pump Shutdown owns it). Also
+  # clears the Pump Shutdown Status alert once the pump is seen stopped.
   - interval: 1s
     then:
       - lambda: |-
+          if (id(stopping)) return;
           auto set_status = [&](const std::string &x) {
-            if (id(ice_status).state != x) id(ice_status).publish_state(x);
+            if (id(pump_status).state != x) id(pump_status).publish_state(x);
           };
           float v = id(pressure_volts).state;
           float p = id(pump_pressure).state;
           bool sensor_ok = !isnan(v) && !isnan(p) && v > 0.7f && v < 5.3f;
-          bool running = sensor_ok && p > 10.0f;
-          float hi = id(ice_high_trip).state;
-          float lo = id(ice_low_trip).state;
-          std::string latched = id(ice_tripped) ? " - alert latched: " + id(ice_trip_reason) + " (ICE Reset to clear)" : "";
+          bool running = id(pump_running).state;
+          if (!running && id(stop_failed)) id(stop_failed) = false;
+          if (id(pump_status).state.rfind("STOPPED by Pump Shutdown", 0) == 0 && !running) return;
+          if (!sensor_ok) { set_status("SENSOR FAULT - transducer reading out of range"); return; }
+          std::string st = !running ? "Stopped"
+                         : (id(auto_lines).state ? "Running - Auto Lines" : "Running - manual lines");
+          if (id(reflex_active)) st += " (reflex: no field flow, CVs held at 25 %)";
+          int rs = id(recycle_state);
+          if (rs == 1) st += " - CV1 NO FLOW, CV2 at 50 %";
+          else if (rs == 2) st += " - CV2 NO FLOW, CV1 at 50 %";
+          else if (rs == 3) st += " - NO RECYCLE FLOW on either CV (running on field flow; shutdown on dead head)";
+          set_status(st);
 
-          if (id(ice_bypass).state) {
-            id(ice_high_count) = 0; id(ice_low_count) = 0; id(ice_start_count) = 0;
-            set_status("BYPASS (loop held closed)" + latched);
+  # RECYCLE PROOF, once a second (SAFETY.md section 3, modes 1 and 3).
+  # Flow is the meters' pulse RATE (a parked rotor can hold the input on).
+  # Only while the pump runs, outside a Pump Shutdown, for a CV commanded
+  # and sitting >= 25 %:
+  #   one dead ${noflow_s} s  -> the other CV to 50 %, Recycle Status Problem
+  #   both dead (or the 50 % one dies too) -> keep running on the field
+  #     line; Pump Shutdown only on a DEAD HEAD (valid reading >=
+  #     ${deadhead_psi} psi for ${deadhead_s} s), retried every
+  #     ${deadhead_retry_s} s while it lasts
+  #   a dead one flows again ${noflow_s} s -> back to Auto Lines, OK
+  #   pump seen stopped -> cleared
+  - interval: 1s
+    then:
+      - lambda: |-
+          static int d1 = 0, d2 = 0, g1 = 0, g2 = 0, hd = 0;
+          static uint32_t last_try = 0;
+          const int N = ${noflow_s};
+          if (!id(boot_done) || id(stopping)) { d1 = d2 = g1 = g2 = hd = 0; return; }
+          if (!id(pump_running).state) {
+            d1 = d2 = g1 = g2 = hd = 0; last_try = 0;
+            if (id(recycle_state) != 0) {
+              ESP_LOGI("recycle", "pump stopped - recycle alert cleared");
+              id(recycle_state) = 0;
+              id(auto_apply).execute();
+            }
             return;
           }
-          if (!sensor_ok) {
-            id(ice_high_count) = 0; id(ice_low_count) = 0; id(ice_start_count) = 0;
-            set_status(std::string("SENSOR FAULT - holding loop ") + (id(ice_loop_open) ? "OPEN" : "CLOSED") + latched);
-            return;
-          }
-
-          bool too_high = p >= hi;
-          bool too_low  = lo > 0.5f && p <= lo;
-          id(ice_high_count) = too_high ? id(ice_high_count) + 1 : 0;
-          id(ice_low_count)  = too_low  ? id(ice_low_count)  + 1 : 0;
-          // ice_start_count doubles as the "back in band" debounce
-          id(ice_start_count) = (!too_high && !too_low) ? id(ice_start_count) + 1 : 0;
-
-          const char *why = nullptr;
-          if (id(ice_high_count) >= 3) why = "HIGH";
-          else if (id(ice_low_count) >= 5) why = "LOW";
-
-          if (!id(ice_loop_open)) {
-            if (why != nullptr) {
-              char buf[64];
-              snprintf(buf, sizeof(buf), "%s at %.1f psi", why, p);
-              if (id(ice_test_mode).state) {
-                id(ice_test_latched) = std::string("TEST: would open loop - ") + buf;
-                ESP_LOGW("ice", "%s", id(ice_test_latched).c_str());
-                id(ice_high_count) = 0; id(ice_low_count) = 0;
-              } else {
-                id(ice_loop_open) = true;
-                id(ice_tripped) = true;
-                id(ice_trip_reason) = buf;
-                id(ice_live_count) = 0;
-                ESP_LOGE("ice", "TRIP %s - opening pump loop", buf);
-                id(ice_apply).execute();
-                set_status(std::string("TRIPPED ") + buf + " (loop open)");
-                return;
-              }
-            }
-          } else {
-            // Loop open. Verify the trip took (pressure is the feedback),
-            // and re-close once pressure is back inside the band.
-            if (running) {
-              if (++id(ice_live_count) >= 120 && !id(ice_trip_failed)) {
-                id(ice_trip_failed) = true;
-                ESP_LOGE("ice", "TRIP FAILED - pump still running 120 s after trip; check relay / swap selector");
-              }
-            } else {
-              id(ice_live_count) = 0;
-            }
-            if (id(ice_start_count) >= 2) {
-              id(ice_loop_open) = false;
-              id(ice_live_count) = 0;
-              ESP_LOGW("ice", "Pressure back in band (%.1f psi) - loop re-closed%s", p,
-                       id(ice_tripped) ? " (alert still latched)" : "");
-              id(ice_apply).execute();
-            } else {
-              if (id(ice_trip_failed))
-                set_status("TRIP FAILED - pump still running after " + id(ice_trip_reason) + " - check relay / swap selector");
-              else
-                set_status("LOOP OPEN - " + id(ice_trip_reason) + (running ? " (pump still running)" : " (pump stopped; re-closes when pressure > " + std::to_string((int) lo) + " psi)"));
+          float f1 = id(cv1_meter_gpm).state, f2 = id(cv2_meter_gpm).state;
+          bool flow1 = f1 >= ${noflow_gpm}, flow2 = f2 >= ${noflow_gpm};   // NaN = no flow
+          bool cmd1 = id(v1_pulse) >= ${guard_pulse} && id(v1_pulse_target) >= ${guard_pulse};
+          bool cmd2 = id(v2_pulse) >= ${guard_pulse} && id(v2_pulse_target) >= ${guard_pulse};
+          d1 = (cmd1 && !flow1) ? d1 + 1 : 0;
+          d2 = (cmd2 && !flow2) ? d2 + 1 : 0;
+          g1 = flow1 ? g1 + 1 : 0;
+          g2 = flow2 ? g2 + 1 : 0;
+          bool dead1 = d1 >= N, dead2 = d2 >= N;
+          int s = id(recycle_state);
+          if (s == 3) {
+            if (g1 >= N || g2 >= N) {
+              ESP_LOGI("recycle", "recycle flowing again (CV1 %.2f, CV2 %.2f GPM) - back to Auto Lines", f1, f2);
+              id(recycle_state) = 0; hd = 0;
+              id(auto_apply).execute();
               return;
             }
+            // No recycle: fine while the field takes the flow. A dead head
+            // (no field flow either) is decided on a VALID reading.
+            hd = ${reading_ok} && id(pump_pressure).state >= ${deadhead_psi} ? hd + 1 : 0;
+            if (hd >= ${deadhead_s} &&
+                (last_try == 0 || millis() - last_try > ${deadhead_retry_s} * 1000UL)) {
+              ESP_LOGE("recycle", "DEAD HEAD: no recycle, %.1f psi >= ${deadhead_psi} - Pump Shutdown", id(pump_pressure).state);
+              last_try = millis(); hd = 0;
+              id(pump_stop).execute();
+            }
+            return;
+          }
+          if ((dead1 && dead2) || (s == 1 && dead2) || (s == 2 && dead1)) {
+            ESP_LOGE("recycle", "NO RECYCLE FLOW (CV1 %.2f, CV2 %.2f GPM) - running on field flow, shutdown on dead head", f1, f2);
+            id(recycle_state) = 3;
+            d1 = d2 = hd = 0;
+          } else if (s == 0 && dead1) {
+            ESP_LOGW("recycle", "CV1 NO FLOW (%.2f GPM) - CV2 to 50 %%", f1);
+            id(recycle_state) = 1;
+            id(auto_apply).execute();
+          } else if (s == 0 && dead2) {
+            ESP_LOGW("recycle", "CV2 NO FLOW (%.2f GPM) - CV1 to 50 %%", f2);
+            id(recycle_state) = 2;
+            id(auto_apply).execute();
+          } else if ((s == 1 && g1 >= N) || (s == 2 && g2 >= N)) {
+            ESP_LOGI("recycle", "CV%d flowing again - back to Auto Lines", s);
+            id(recycle_state) = 0;
+            id(auto_apply).execute();
           }
 
-          std::string st;
-          if (!id(ice_test_latched).empty()) st = id(ice_test_latched);
-          else if (!running) st = "ARMED (pump stopped)";
-          else st = "ARMED (loop closed)";
-          set_status(st + latched);
-
-  # GUARD reflex, once a second. Independent of the Guard switch, of HA
+  # REFLEX, once a second. Independent of the Auto Lines switch, of HA
   # and of every other node: this board's transducer and this board's
   # valves only.
   #   trip : pressure >= Guard Reflex Pressure for 3 s, or the transducer
@@ -1190,7 +1107,7 @@ interval:
           if (!id(boot_done) || millis() < 15000) return;   // let the ADC settle
           float v = id(pressure_volts).state;
           float p = id(pump_pressure).state;
-          float th = id(reflex_psi).state;
+          float th = ${reflex_psi};
           bool ok = !isnan(v) && !isnan(p) && v > 0.7f && v < 5.3f;
           if (!id(reflex_active)) {
             bool trig = !ok || p >= th;
@@ -1212,12 +1129,3 @@ interval:
             }
           }
 
-  - interval: 100ms
-    then:
-      - lambda: |-
-          if (id(v1_timing) != 0) {
-            id(v1_elapsed).publish_state((millis() - id(v1_t_start)) / 1000.0f);
-          }
-          if (id(v2_timing) != 0) {
-            id(v2_elapsed).publish_state((millis() - id(v2_t_start)) / 1000.0f);
-          }

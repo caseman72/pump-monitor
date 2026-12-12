@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pump-monitor schematic</title>
+<meta name="claude:search" content="A wiring schematic of an ESP32 PLC board that runs an irrigation pump monitor: every terminal, its GPIO, and what is wired to it. Shows the in-service pressure sensor, recycle valves and pump safety relay, plus planned flow and level sensors. Reads like an electrical drawing with a pin table and a pre-wiring checklist.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Archivo:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: an engineer's drawing sheet, calm and exact.
+   IDEA: a title-blocked electrical schematic, like a panel builder's print.
+   PICTURE: the PLC-100 board with every terminal and the field devices wired to it.
+   COLOUR and TYPE: white sheet, black ink, signal red for planned work, one grey for spares; Archivo.
+   LAYOUT: thick top rule, finding as title, the drawing full width, then pin table and checks. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--red:light-dark(#e4002b,#ff4d6a);--grey:light-dark(#8a8a8a,#777);--rule:light-dark(#ddd,#2a2a2a);--soft:light-dark(#f4f4f4,#181818)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px);max-width:1340px;margin:0 auto}
+header.band{border-top:10px solid var(--ink);padding-bottom:12px}
+h1{font:800 clamp(30px,4.4vw,48px)/1.05 Archivo,sans-serif;font-stretch:112%;margin:0 0 14px;text-wrap:balance;max-width:24ch}
+h2{font:800 26px/1.1 Archivo,sans-serif;font-stretch:112%;margin:0 0 14px}
+p{max-width:70ch;margin:0 0 12px}
+.lede{font-size:17px}
+.figs{display:flex;flex-wrap:wrap;gap:8px 28px;margin:6px 0 0;font-size:14px}
+.figs b{font:800 28px/1 Archivo,sans-serif;font-stretch:112%;margin-right:6px}
+.red{color:var(--red)}.grey{color:var(--grey)}
+figure{margin:0}
+.sheet{border:2px solid var(--ink);padding:10px;overflow-x:auto}
+.sheet svg{display:block;width:100%;min-width:760px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;margin-top:10px;max-width:none}
+.key{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px;margin-top:8px}
+.key span::before{content:"";display:inline-block;width:28px;height:0;border-top:2px solid currentColor;vertical-align:middle;margin-right:8px}
+.key .p::before{border-top-style:dashed}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{border-bottom:2px solid var(--ink);font-weight:600}
+td.st{white-space:nowrap;font-weight:600}
+tr.planned td.st{color:var(--red)}tr.spare td{color:var(--grey)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px 48px}
+ol{padding-left:1.3em;margin:0}li{margin-bottom:10px;max-width:70ch}
+.tag{font-size:12px;font-weight:600;border:1px solid currentColor;padding:0 5px;border-radius:3px;white-space:nowrap}
+footer{font-size:13px;color:var(--grey)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+  <h1>pump-monitor uses 7 of its I/O; the flow and level sensors fit on free terminals</h1>
+  <p class="lede">The Canaduino ESP32 PLC-100 V1.2 with an ESP32-C6-DevKitC-1, as built and as planned. The pin numbers come from <code>pump-monitor.yaml</code>, the board schematic notes in <code>testing-files/</code>, and the board's silkscreen and schematic PDF. Anything not confirmed on the bench is marked <span class="tag">?</span>.</p>
+  <div class="figs">
+    <span><b>6</b>in service</span>
+    <span class="red"><b>4</b>planned (A2, D3, D4, 10V OUT)</span>
+    <span class="grey"><b>12</b>spare</span>
+  </div>
+</header>
+
+<section class="band" style="padding-top:12px">
+<figure>
+<div class="sheet">
+<svg viewBox="0 0 1240 780" role="img" aria-label="Schematic: PLC-100 board in the centre. Left: 12 V supply, pressure transducer on A1, planned pond level sender on A2, flow sensors on D3 and D4. Right: CV1 on REL1/REL2, CV2 on REL3/REL4, REL5/REL6 into a 5 V relay module whose NO contact goes in the pump starter loop." font-family="Archivo, system-ui, sans-serif" font-size="13" fill="currentColor">
+<defs>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+  <g id="gnd"><line x1="-10" y1="0" x2="10" y2="0" stroke="currentColor" stroke-width="2"/><line x1="-6" y1="5" x2="6" y2="5" stroke="currentColor" stroke-width="2"/><line x1="-2" y1="10" x2="2" y2="10" stroke="currentColor" stroke-width="2"/></g>
+</defs>
+
+<!-- ===== BOARD ===== -->
+<rect x="420" y="100" width="400" height="640" fill="none" stroke="currentColor" stroke-width="3"/>
+<text x="620" y="88" text-anchor="middle" font-weight="800" font-size="15">CANADUINO ESP32 PLC-100 V1.2</text>
+
+<!-- centre blocks -->
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+  <rect x="560" y="140" width="120" height="70"/>
+  <rect x="560" y="260" width="120" height="58"/>
+  <rect x="560" y="340" width="120" height="44"/>
+  <rect x="560" y="410" width="120" height="44"/>
+</g>
+<text x="620" y="168" text-anchor="middle" font-weight="600">ESP32-C6</text>
+<text x="620" y="186" text-anchor="middle" font-weight="600">DevKitC-1</text>
+<text x="620" y="202" text-anchor="middle" font-size="11">Wi-Fi → HA</text>
+<line x1="620" y1="210" x2="620" y2="260" stroke="currentColor" stroke-width="1.5"/>
+<text x="628" y="232" font-size="11">I²C SDA GPIO6</text>
+<text x="628" y="247" font-size="11">SCL GPIO7</text>
+<text x="620" y="283" text-anchor="middle" font-weight="600">PCA9557</text>
+<text x="620" y="300" text-anchor="middle" font-size="11">I²C @ 0x1A</text>
+<text x="620" y="313" text-anchor="middle" font-size="11">IO1–IO6 (IO0 unused)</text>
+<line x1="620" y1="318" x2="620" y2="340" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/>
+<text x="620" y="360" text-anchor="middle" font-weight="600">ULN2003</text>
+<text x="620" y="376" text-anchor="middle" font-size="11">→ REL1–REL6 coils</text>
+<text x="620" y="430" text-anchor="middle" font-weight="600">DS3231 RTC</text>
+<text x="620" y="446" text-anchor="middle" font-size="11">I²C @ 0x68 · unused here</text>
+<text x="620" y="490" text-anchor="middle" font-size="11">5 V buck → relay coils,</text>
+<text x="620" y="505" text-anchor="middle" font-size="11">5V OUT (100 mA)</text>
+<text x="620" y="530" text-anchor="middle" font-size="11">11.6 V buck → AO op-amps</text>
+<text x="620" y="545" text-anchor="middle" font-size="11">and HT75A0-1 LDO</text>
+<text x="620" y="560" text-anchor="middle" font-size="11">→ 10V OUT</text>
+
+<!-- left terminals -->
+<g font-size="11" font-weight="600" fill="currentColor">
+  <text x="432" y="132">POWER IN</text>
+  <text x="432" y="262">ANALOG IN 0–10 V</text>
+  <text x="432" y="274" font-weight="400">÷~3 to ADC</text>
+  <text x="432" y="452">DIGITAL IN 3.3–24 V</text>
+  <text x="432" y="464" font-weight="400">opto-isolated</text>
+  <text x="432" y="652">GPIO HEADER 3.3 V</text>
+</g>
+<g id="lpins" fill="var(--bg)" stroke="currentColor" stroke-width="1.5">
+  <rect x="414" y="159" width="12" height="12"/><rect x="414" y="184" width="12" height="12"/><rect x="414" y="209" width="12" height="12"/><rect x="414" y="232" width="12" height="12"/>
+  <rect x="414" y="294" width="12" height="12"/><rect x="414" y="339" width="12" height="12"/><rect x="414" y="384" width="12" height="12"/><rect x="414" y="409" width="12" height="12"/>
+  <rect x="414" y="484" width="12" height="12"/><rect x="414" y="544" width="12" height="12"/><rect x="414" y="589" width="12" height="12"/><rect x="414" y="614" width="12" height="12"/>
+  <rect x="414" y="669" width="12" height="12"/><rect x="414" y="694" width="12" height="12"/>
+</g>
+<g>
+  <text x="434" y="169">+12–24 V</text>
+  <text x="434" y="194">GND</text>
+  <text x="434" y="219">5V OUT</text>
+  <text x="434" y="242" fill="var(--red)">10V OUT</text>
+  <text x="490" y="242" fill="var(--red)" font-size="11">→ flow red</text>
+  <text x="434" y="304">A1 · GPIO0</text>
+  <text x="434" y="349" fill="var(--red)">A2 · GPIO1</text>
+  <text x="434" y="394" fill="var(--grey)">A3 · GPIO2</text>
+  <text x="434" y="419" fill="var(--grey)">A4 · GPIO3</text>
+  <text x="434" y="494" fill="var(--red)">D3 · GPIO10</text>
+  <text x="434" y="554" fill="var(--red)">D4 · GPIO11</text>
+  <text x="434" y="599" fill="var(--grey)">D3 · GPIO10</text>
+  <text x="434" y="624" fill="var(--grey)">D4 · GPIO11</text>
+  <text x="434" y="679" fill="var(--grey)">GPIO22</text>
+  <text x="434" y="704" fill="var(--grey)">GPIO23</text>
+  <text x="500" y="679" fill="var(--grey)" font-size="11">flow fallback</text>
+  <text x="500" y="704" fill="var(--grey)" font-size="11">flow fallback</text>
+</g>
+
+<!-- right terminals -->
+<g font-size="11" font-weight="600">
+  <text x="808" y="132" text-anchor="end">RELAYS (dry contact)</text>
+  <text x="808" y="422" text-anchor="end">ANALOG OUT 0–10 V</text>
+  <text x="808" y="602" text-anchor="end">I²C · QWIIC</text>
+</g>
+<g fill="var(--bg)" stroke="currentColor" stroke-width="1.5">
+  <rect x="814" y="164" width="12" height="12"/><rect x="814" y="194" width="12" height="12"/><rect x="814" y="239" width="12" height="12"/><rect x="814" y="269" width="12" height="12"/><rect x="814" y="319" width="12" height="12"/><rect x="814" y="349" width="12" height="12"/>
+  <rect x="814" y="444" width="12" height="12"/><rect x="814" y="474" width="12" height="12"/><rect x="814" y="504" width="12" height="12"/><rect x="814" y="534" width="12" height="12"/>
+  <rect x="814" y="619" width="12" height="12"/>
+</g>
+<g text-anchor="end">
+  <text x="806" y="174">REL1 · IO1</text>
+  <text x="806" y="204">REL2 · IO2</text>
+  <text x="806" y="249">REL3 · IO3</text>
+  <text x="806" y="279">REL4 · IO4</text>
+  <text x="806" y="329">REL5 · IO5</text>
+  <text x="806" y="359">REL6 · IO6</text>
+  <text x="806" y="454" fill="var(--grey)">AO1 · GPIO18</text>
+  <text x="806" y="484" fill="var(--grey)">AO2 · GPIO19</text>
+  <text x="806" y="514" fill="var(--grey)">AO3 · GPIO20</text>
+  <text x="806" y="544" fill="var(--grey)">AO4 · GPIO21</text>
+  <text x="806" y="629" fill="var(--grey)">SDA/SCL/3V3/GND</text>
+</g>
+
+<!-- ===== LEFT DEVICES ===== -->
+<g fill="none" stroke="currentColor" stroke-width="2">
+  <!-- 12 V supply -->
+  <rect x="40" y="140" width="230" height="70"/>
+  <line x1="270" y1="165" x2="414" y2="165"/>
+  <line x1="270" y1="190" x2="414" y2="190"/>
+  <!-- pressure -->
+  <rect x="40" y="272" width="230" height="58"/>
+  <line x1="270" y1="300" x2="414" y2="300"/>
+</g>
+<text x="52" y="164" font-weight="600">12 V DC supply</text>
+<text x="52" y="182" font-size="12">barrel jack, in the box</text>
+<text x="52" y="199" font-size="12">also feeds the level sender</text>
+<text x="280" y="160" font-size="11">+</text><text x="280" y="185" font-size="11">−</text>
+<text x="52" y="293" font-weight="600">Pressure transducer</text>
+<text x="52" y="310" font-size="12">0–100 psi, 1–5 V · tee at the gauge</text>
+<text x="52" y="324" font-size="12">+5 V (5.045 V) · GND <tspan font-weight="600">?</tspan></text>
+<text x="300" y="294" font-size="11">signal</text>
+
+<!-- level sender (planned) -->
+<g fill="none" stroke="var(--red)" stroke-width="2" stroke-dasharray="7 4">
+  <line x1="160" y1="345" x2="190" y2="345"/>
+  <line x1="250" y1="345" x2="414" y2="345"/>
+  <line x1="320" y1="345" x2="320" y2="358"/>
+  <line x1="320" y1="398" x2="320" y2="410"/>
+</g>
+<g fill="none" stroke="var(--red)" stroke-width="2">
+  <polyline points="190,345 195,337 205,353 215,337 225,353 235,337 245,353 250,345"/>
+  <polyline points="320,358 312,363 328,368 312,373 328,378 312,383 328,388 312,393 320,398"/>
+  <line x1="302" y1="392" x2="340" y2="364" marker-end="url(#ar)" color="var(--red)"/>
+</g>
+<circle cx="320" cy="345" r="3.5" fill="var(--red)"/>
+<use href="#gnd" x="320" y="410" color="var(--red)"/>
+<g fill="var(--red)">
+  <text x="155" y="349" text-anchor="end" font-size="12">+12 V</text>
+  <text x="220" y="368" text-anchor="middle" font-size="11">330 Ω 1 W</text>
+  <text x="344" y="380" font-size="11">sender</text>
+  <text x="344" y="393" font-size="11">240→33 Ω</text>
+  <text x="40" y="372" font-weight="600">Pond level</text>
+  <text x="40" y="388" font-size="12">EMIHO 11" fuel sender</text>
+  <text x="40" y="402" font-size="12">brown→A2, blue→GND</text>
+</g>
+
+<!-- flow sensors (planned) -->
+<g fill="none" stroke="var(--red)" stroke-width="2">
+  <rect x="40" y="466" width="230" height="58" stroke-dasharray="7 4"/>
+  <rect x="40" y="532" width="230" height="58" stroke-dasharray="7 4"/>
+</g>
+<g fill="none" stroke="var(--red)" stroke-width="2" stroke-dasharray="7 4">
+  <line x1="270" y1="490" x2="414" y2="490"/>
+  <line x1="270" y1="550" x2="414" y2="550"/>
+</g>
+<g fill="var(--red)">
+  <text x="52" y="487" font-weight="600">Flow sensor · CV1 branch</text>
+  <text x="52" y="503" font-size="12">FL-408 hall, ½" NPT, 1–30 L/min</text>
+  <text x="52" y="517" font-size="12">red ← 10V OUT · black GND</text>
+  <text x="52" y="553" font-weight="600">Flow sensor · CV2 branch</text>
+  <text x="52" y="569" font-size="12">same part</text>
+  <text x="52" y="583" font-size="12">red ← 10V OUT · black GND</text>
+  <text x="300" y="484" font-size="11">yellow pulses</text>
+  <text x="300" y="544" font-size="11">yellow pulses</text>
+</g>
+<text x="40" y="640" font-size="12" fill="var(--grey)">F = 7.5 × L/min:</text>
+<text x="40" y="656" font-size="12" fill="var(--grey)">2.3 GPM (guard, 25 %) ≈ 65 Hz</text>
+<text x="40" y="672" font-size="12" fill="var(--grey)">7.9 GPM sensor ceiling ≈ 225 Hz</text>
+
+<!-- ===== RIGHT DEVICES ===== -->
+<g fill="none" stroke="currentColor" stroke-width="2">
+  <line x1="826" y1="170" x2="960" y2="170"/>
+  <line x1="826" y1="200" x2="960" y2="200"/>
+  <rect x="960" y="148" width="240" height="70"/>
+  <line x1="826" y1="245" x2="960" y2="245"/>
+  <line x1="826" y1="275" x2="960" y2="275"/>
+  <rect x="960" y="232" width="240" height="70"/>
+  <circle cx="1170" cy="183" r="15"/><circle cx="1170" cy="267" r="15"/>
+  <line x1="826" y1="325" x2="960" y2="325"/>
+  <line x1="826" y1="355" x2="960" y2="355" stroke-dasharray="3 4"/>
+  <rect x="960" y="312" width="240" height="70"/>
+</g>
+<text x="1170" y="188" text-anchor="middle" font-weight="600">M</text>
+<text x="1170" y="272" text-anchor="middle" font-weight="600">M</text>
+<g font-size="11">
+  <text x="845" y="164">close</text><text x="845" y="194">open</text>
+  <text x="845" y="239">close</text><text x="845" y="269">open</text>
+  <text x="845" y="319">in service</text><text x="845" y="349">spare (rewire + OTA)</text>
+</g>
+<text x="972" y="171" font-weight="600">CV1 recycle valve</text>
+<text x="972" y="188" font-size="12">½" SS motor ball, 3.55 s</text>
+<text x="972" y="204" font-size="12">end-stops · supply <tspan font-weight="600">?</tspan></text>
+<text x="972" y="255" font-weight="600">CV2 recycle valve</text>
+<text x="972" y="272" font-size="12">½" SS motor ball, 3.55 s</text>
+<text x="972" y="288" font-size="12">end-stops · supply <tspan font-weight="600">?</tspan></text>
+<text x="972" y="335" font-weight="600">5 V 2-relay module (lid)</text>
+<text x="972" y="352" font-size="12">IN1 ← REL5, IN2 ← REL6</text>
+<text x="972" y="368" font-size="12">JQC3F-05VDC-C · VCC 5V <tspan font-weight="600">?</tspan></text>
+
+<g fill="none" stroke="currentColor" stroke-width="2">
+  <line x1="1080" y1="382" x2="1080" y2="430" stroke-dasharray="7 4"/>
+  <rect x="940" y="430" width="270" height="150" stroke-dasharray="7 4"/>
+  <!-- series loop -->
+  <rect x="958" y="478" width="70" height="34"/>
+  <rect x="1044" y="478" width="70" height="34"/>
+  <rect x="1130" y="478" width="66" height="34"/>
+  <line x1="1028" y1="495" x2="1044" y2="495"/><line x1="1114" y1="495" x2="1130" y2="495"/>
+</g>
+<text x="1088" y="412" font-size="11">NO contact</text>
+<text x="952" y="452" font-weight="600">Pump starter loop · 120 VAC</text>
+<text x="952" y="468" font-size="12">in series, latching</text>
+<g font-size="11" text-anchor="middle">
+  <text x="993" y="499">starter</text>
+  <text x="1079" y="493">Furnas 69</text><text x="1079" y="506">low 20 psi</text>
+  <text x="1163" y="493">ICE</text><text x="1163" y="506">relay</text>
+</g>
+<text x="952" y="536" font-size="12">energized = loop closed</text>
+<text x="952" y="552" font-size="12">opens only on a pressure trip</text>
+<text x="952" y="570" font-size="12" font-weight="600">not wired yet (README)</text>
+
+<text x="940" y="660" font-size="12" fill="var(--grey)">Pump: Goulds 3656, WEG 5 HP.</text>
+<text x="940" y="676" font-size="12" fill="var(--grey)">Motor load is read by a Shelly EM</text>
+<text x="940" y="692" font-size="12" fill="var(--grey)">in HA, not by this board.</text>
+</svg>
+</div>
+<figcaption>Every PLC-100 terminal, with what drives or reads it. Power to the transducer, valve motors and flow sensors is shown as a label rather than a wire. A <b>?</b> means the source of that supply is not written down anywhere in the repo.</figcaption>
+<div class="key"><span>in service</span><span class="p red">planned</span><span class="grey">spare, nothing wired</span></div>
+</figure>
+</section>
+
+<section class="band">
+<h2>Pin map</h2>
+<table class="stack">
+<thead><tr><th>Terminal</th><th>ESP / chip pin</th><th>Connected to</th><th>Status</th><th>Source</th></tr></thead>
+<tbody id="pins"></tbody>
+</table>
+</section>
+
+<section class="band cols">
+<div>
+<h2>Checks before wiring the new sensors</h2>
+<ol>
+  <li><b>Does a flow sensor's pulse drive the opto DI? Yes [bench 2026-12-11].</b> One SENSTREE ½" meter, red on 10V OUT, yellow straight into D3: blowing through it counts, no extra resistor. Two catches found on the way: ESP-IDF's pulse counter turns on the pin's internal pull-up, which (through the board's yellow LED) holds the pin at ~1.77 V = HIGH so no edge is ever seen (symptom: the input LED glows dimly with nothing connected); the firmware now forces a pull-down at boot. And the meters use D3/D4, not D1/D2 (GPIO4/5 are C6 strapping pins and failed before the pull-up was found). Never wire a 10 V signal straight to a GPIO.</li>
+  <li><b>Flow sensors on 10V OUT.</b> The sensor manual gives DC 5–18 V, so 10 V is in range. 10V OUT is its own LDO (HT75A0-1, fed from the 11.6 V buck), with nothing else on the terminal but its LED. The HT75xx-1 family is rated ~100 mA, and two sensors draw at most ~30 mA. This also keeps them off 5V OUT, which already carries the ICE relay coil (~47 mA, held on). Meter 10V OUT with both sensors connected; expect ~10.0 V.</li>
+  <li><b>Mounting and cable.</b> Each sensor threads straight into its valve's ½" female NPT outlet, arrow toward the pond, then a ½" FNPT-to-PEX adapter onto the existing return. All splices, valves and sensors, go in one 1" tee box. Keep the sensor GND splice separate from the valves' GND legs (they meet only at the PLC); gel-filled connectors or sealed heat-shrink, drip loops on the cables. Back to the PLC, run a <b>dedicated CAT5</b>, separate from the valve cables, so motor current never shares a ground with the sensors. Every striped wire is GND; every solid wire carries the signal. <b>Orange</b> = 10V OUT, <b>blue</b> = D3 (CV1), <b>green</b> = D4 (CV2), <b>brown</b> = 10V OUT. At the tee box: orange + brown → both sensors' red; all four striped → both sensors' black; blue → CV1 yellow; green → CV2 yellow. At the PLC: orange + brown → 10V OUT, striped → GND, blue → D3, green → D4.</li>
+  <li><b>Level sender on A2:</b> 330 Ω 1 W from the 12 V supply, sender brown to A2, blue to PLC GND (not pond earth). It reads ~1.1 V empty to ~5.05 V full, and the curve isn't linear. TODO §5 has the full recipe. Check the direction with a meter by lifting the float.</li>
+  <li><b>Firmware:</b> on the C6, ESPHome <code>pulse_counter</code> on GPIO10/11 (pull-down forced at boot) → GPM per branch. A2 → <code>adc</code> + an ohms-to-inches lambda. That's all new code; nothing in the ICE or guard paths changes. The flashing rule still applies: no zone running.</li>
+</ol>
+</div>
+<div>
+<h2>The ½" → 1½" question</h2>
+<p>One <b>½" PEX supply</b> feeds both valves; each valve has its own ½" return to the pond. The shared supply is the bottleneck: both valves' flow goes through one ½" pipe.</p>
+<p>At the guard setting it isn't limiting yet. The bucket test (10-01) gave 2.31 GPM for one valve at 25 % and 4.6 GPM for both, exactly double, so the valves set the flow and the supply run is short. Wide open is different. Hazen-Williams estimates per 100 ft, smooth pipe:</p>
+<table><thead><tr><th>Flow in the pipe</th><th style="text-align:right">½" PEX</th><th style="text-align:right">1" PEX</th><th style="text-align:right">1½" PVC</th></tr></thead><tbody>
+<tr><td>4.6 GPM: supply, both at 25 %</td><td style="text-align:right">~27 psi</td><td style="text-align:right">~1.4 psi</td><td style="text-align:right">~0.1 psi</td></tr>
+<tr><td>~16 GPM: supply, both wide open (est.)</td><td style="text-align:right">~270 psi*</td><td style="text-align:right">~15 psi</td><td style="text-align:right">~0.7 psi</td></tr>
+<tr><td>~8 GPM: one return, wide open (est.)</td><td style="text-align:right">~75 psi</td><td style="text-align:right">~4 psi</td><td style="text-align:right">~0.2 psi</td></tr>
+</tbody></table>
+<p style="margin-top:12px;font-size:14px">* More than the pump can make (~60 psi), so in practice the ½" supply caps the total and the two valves split it. Wide-open flows are guesses; the recycle fit is measured only to 50 % total opening.</p>
+<p>So: <b>upsize the shared supply first</b>, and 1½" PVC earns its place there. The returns each carry one valve's flow, so they matter much less. Today's firmware never opens past the 25 % guard floor, so this buys capacity for later, not something the guard needs now.</p>
+<p>Flow sensors: one in each valve's return. That confirms each valve separately. Each tops out at 30 L/min (7.9 GPM), which is fine for "is water going back to the pond".</p>
+</div>
+</section>
+
+<footer class="band">From pump-monitor.yaml (v2), README Hardware, testing-files/test-node.yaml and test-ao-relay.yaml, and TODO §5 (level sender). Drawn 2026-12-08.</footer>
+
+<script>
+{
+const P=[
+["+12–24 V / GND","—","12 V barrel-jack supply","in service","README"],
+["10V OUT","HT75A0-1 LDO (from 11.6 V buck)","Flow sensors CV1 + CV2, red wire","planned","board schematic PDF"],
+["5V OUT","onboard buck","Transducer +5 V (likely), relay module VCC (likely)","in service ?","5.045 V measured; source not recorded"],
+["A1","GPIO0","Pressure transducer 1–5 V, 0–100 psi","in service","yaml: adc GPIO0, ×3.094"],
+["A2","GPIO1","Pond level sender via 330 Ω from 12 V","planned","TODO §5"],
+["A3, A4","GPIO2, GPIO3","—","spare","schematic notes"],
+["D3","GPIO10","Flow sensor, CV1 branch","bench-tested 12-11","bench: 10 V and a meter count"],
+["D4","GPIO11","Flow sensor, CV2 branch","bench-tested 12-11","bench: 10 V counts"],
+["D3, D4","GPIO10, GPIO11","—","spare","test-node.yaml pin map"],
+["GPIO22, GPIO23","header pads","Fallback for flow if the opto DI won't count (22 k / 10 k divider)","spare","board silkscreen"],
+["REL1 / REL2","PCA9557 IO1 / IO2","CV1 close / open","in service","yaml"],
+["REL3 / REL4","PCA9557 IO3 / IO4","CV2 close / open","in service","yaml"],
+["REL5","PCA9557 IO5","ICE relay module IN1 → pump loop (the one relay, ice_relay: 5)","in service","yaml; loop not wired yet"],
+["REL6","PCA9557 IO6","ICE relay module IN2: spare channel, not in the loop (rewire, set 6, OTA)","spare","not configured"],
+["AO1–AO4","GPIO18–21","—","spare","test-ao-relay.yaml"],
+["I²C bus (internal)","SDA GPIO6, SCL GPIO7","Relay driver chip (PCA9557, bus address 0x1A) → REL1–REL6","in service","yaml: pca9554 address 0x1A"],
+["(same bus)","—","Clock chip (DS3231, bus address 0x68), battery-backed; pump-monitor's firmware never reads it","unused","yaml has no rtc / ds1307"],
+["Qwiic","same bus","—","spare","board"]];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+document.getElementById('pins').innerHTML=P.map(r=>`<tr class="${r[3].startsWith('planned')?'planned':(r[3]==='spare'||r[3]==='unused')?'spare':''}"><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td class="st">${esc(r[3])}</td><td>${esc(r[4])}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>

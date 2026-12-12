@@ -105,6 +105,9 @@ makes it unnecessary, and it would put every relay behind one flash.
 
 ## 4. The minimum-flow guard (the core change)
 
+> **2026-12-08: superseded by [SAFETY.md](SAFETY.md)** (v3: flow meters prove recycle; modes 1-3).
+
+
 **Decided (Casey, 10-04):** the guard is for solenoid lines and small
 sets. Manual lines run near the GPM limit and cannot close by themselves,
 so with a manual line running the CVs are **closed**.
@@ -195,6 +198,34 @@ Totals (gallons, `total_increasing`, restored, RTC-reset): field today /
 season, pond today / season, plus one counter per line (section 7). HA's
 long-term statistics give week/month views for free; no HA math needed.
 
+**Water ledger [asked by Casey 12-08]:**
+
+- **Per line and per lawn zone:** gallons and hours, as running totals
+  for A1-A4, B1-B3, C1-C4, pump lawn 1-2 and house lawn 1-4. Shown by
+  week, by season and by year. Each counter is a firmware
+  `total_increasing`; HA statistics give the periods.
+- **How gallons are counted:** field GPM × time.
+  - Field GPM = pump GPM (from the pressure curve) − pond GPM.
+  - Pond GPM becomes **measured** once the FL-408 meters are in; today it
+    is the valve fit.
+  - When a lawn zone overlaps a line, the lawn zone is credited its table
+    GPM and the line gets the rest.
+- **Water used for the year = field gallons only.** Recycle is not
+  consumption, so the pump total is not the number to quote. Also shown
+  in acre-feet (325,851 gal = 1 AF), to compare with COID.
+- **Hours on the clock:**
+  - Pump hours (ICE on): this is the cost.
+  - Watering hours.
+  - Recycle hours.
+  - Pump = watering + recycle.
+- **"Water more or less?" (per line):** inches = gallons ÷ (area ft² ×
+  0.623).
+  - Field B from the as-built: 332 × 186 ft ≈ 61,750 ft², ~20,600 ft² per
+    line. 8 h/week at ~78 GPM ≈ 37,400 gal ≈ **2.9 in/week [computed]**.
+  - Field A, the C lines and the lawn zones need an area each.
+- **Dropped 12-08:** `Valve 1/2 Elapsed`, `Last Open Time` and `Last Close
+  Time` (Casey: not needed). The pulse time stays in the log line.
+
 Power and cost: the Shelly stays the meter and HA's `utility_meter` stays
 the kWh ledger for Schedule F (already designed in TODO §5; needs the
 50/80 correction). pump-monitor imports instantaneous kW only, for $/hour,
@@ -231,7 +262,7 @@ line gets its own GPM, read off the curve from its measured plateau:
 | A4 | 8 grey | 75.5 | 54.24 psi with CV1 at 25 % **[measured 10-04]** |
 | C1 / C2 / C3 | 18 / 18 / 19 brass | 94 / 94 / 93 | 51.06 / 51.03 / 51.27 psi **[measured 08-28..31]** |
 | C4 | 21 brass | 99 | 49.78 psi **[measured 10-04]** (49.73 on 08-30) |
-| B1, B2, B3 | 7 / 8 / 7 brass | 35 / 40 / 35 | seed; B2+B3 together measured 83 (53.27 psi) |
+| B1, B2, B3 | 7 / 8 / 7 brass | 35 / 40 / 35 | seed; B2+B3 together measured 83 (53.27 psi). **Stale:** Field B is now Falcon 7 × #12 / 8 × #10 / 7 × #12, ~76-80 GPM each (field-b as-built) |
 
 Today's A-line windows are taken from Casey's times and the dashboard
 toggles; CV1 was at 25 % from 10:46 to 19:14 and its 2.3 GPM is taken off
@@ -258,6 +289,9 @@ is a later step on top of these counters, and lawn zones need per-zone
 area. Not designed here.
 
 ## 8. "Something is wrong"
+
+> **2026-12-08: revised in [SAFETY.md](SAFETY.md)** (v3: flow meters prove recycle; modes 1-3).
+
 
 Measured pressure against expected pressure, read 60 s after a change has
 settled. Broken heads, risers and elbows always mean **more** water, so
@@ -294,6 +328,9 @@ rollout step, not a time delay. Those actions only ever close a
 solenoid while the guard is on, and are enabled one at a time.
 
 ## 9. ICE (pump kill)
+
+> **2026-12-08: revised in [SAFETY.md](SAFETY.md)** (v3: flow meters prove recycle; modes 1-3).
+
 
 **Decided (Casey, 10-04): no high-pressure trip.** With the CVs carrying
 the pump, 60–61 psi is a guarded, intended state, and shutting the pump

@@ -5,3 +5,4 @@
 /secrets.yaml
 bench-pump-controller.yaml
 bench-home-controller.yaml
+bench-pump-monitor.yaml

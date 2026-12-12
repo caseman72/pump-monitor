@@ -273,7 +273,7 @@ vacations etc. They also produce the before/after data for the C-E grant.
       rate suits a pooling pasture. B is better coverage but costs a 5th
       relay a pasture doesn't need. **If B is chosen, the 5th relay
       exists: pump-monitor's REL5/REL6 has one in the ICE loop and one
-      spare (Casey, 2026-08-25).** Open — not decided yet; talking it out.
+      spare (Casey, 2026-08-25; REL6 stays the ICE spare since 12-08).** Open — not decided yet; talking it out.
       Nothing here needs solving now.
 
   - Casey likes 40 ft (Rick uses 30; the hand lines run 40 ft pipe at 50 ft

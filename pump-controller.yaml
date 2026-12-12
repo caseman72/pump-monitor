@@ -66,6 +66,9 @@ substitutions:
   # INTEGER SECONDS, not a time value: it is spliced raw into C++ lambdas as
   # well as used as "${lawn_open_delay}s" in YAML. "5s" here breaks the build.
   lawn_open_delay: "5"
+  # Longest Pump Monitor's unload request is honoured (its unload is <= 60 s
+  # plus a 30 s wind-down); a request stuck on longer is dropped.
+  unload_cap_s: "300"
   wifi_ssid: "PLACEHOLDER"
   wifi_password: "PLACEHOLDER"
   ap_password: "PLACEHOLDER"
@@ -470,11 +473,68 @@ globals:
   - id: lawn_aa_restore
     type: bool
     initial_value: "false"
+  # Unload: active, the lines 1-3 that were on before (bit 0-2), start time,
+  # and "blocked" = capped while the request is still on (wait for it to drop).
+  - id: unload_active
+    type: bool
+    initial_value: "false"
+  - id: unload_saved
+    type: int
+    initial_value: "0"
+  - id: unload_since
+    type: uint32_t
+    initial_value: "0"
+  - id: unload_blocked
+    type: bool
+    initial_value: "false"
   - id: lawn_next_disabled    # bitmask of zones the Next button disabled this cycle
     type: uint32_t
     initial_value: "0"
 
+binary_sensor:
+  # Plan B hard line from Pump Monitor AO1 (10 V while it asks for the
+  # unload) into D3 = GPIO10. Pull-down: idle LOW, LED dark (an internal
+  # pull-up would hold the pin HIGH through the board's LED, bench 12-11).
+  # A cut wire or a rebooting Pump Monitor reads LOW = no request.
+  - platform: gpio
+    name: "Unload Request (hard line)"
+    id: unload_hardline
+    entity_category: diagnostic
+    pin: {number: GPIO10, mode: {input: true, pulldown: true}}
+    filters:
+      - delayed_on: 1s
+      - delayed_off: 1s
+
 interval:
+  # UNLOAD (Plan B, Casey 12-11): hold Field A lines 1-3 open while Pump
+  # Monitor's hard line into D3 is on (its Pump Shutdown unload: 52.9 -> 25
+  # psi in 8 s), then put each line back as it was. No HA in the path. A request older than unload_cap_s is
+  # dropped and ignored until it clears.
+  - interval: 1s
+    then:
+      - lambda: |-
+          bool req = id(unload_hardline).state;
+          if (!req) id(unload_blocked) = false;
+          if (req && !id(unload_active) && !id(unload_blocked)) {
+            id(unload_saved) = (id(rel_fielda1).state ? 1 : 0) | (id(rel_fielda2).state ? 2 : 0) | (id(rel_fielda3).state ? 4 : 0);
+            id(unload_active) = true;
+            id(unload_since) = millis();
+            ESP_LOGW("unload", "UNLOAD requested by Pump Monitor - Field A lines 1-3 open (were %d%d%d)",
+                     id(unload_saved) & 1, (id(unload_saved) >> 1) & 1, (id(unload_saved) >> 2) & 1);
+            id(rel_fielda1).turn_on(); id(rel_fielda2).turn_on(); id(rel_fielda3).turn_on();
+          } else if (id(unload_active) && (!req || millis() - id(unload_since) > ${unload_cap_s} * 1000UL)) {
+            if (req) {
+              id(unload_blocked) = true;
+              ESP_LOGE("unload", "UNLOAD held %d s - capped, request ignored until it clears", ${unload_cap_s});
+            }
+            id(unload_active) = false;
+            if (!(id(unload_saved) & 1)) id(rel_fielda1).turn_off();
+            if (!(id(unload_saved) & 2)) id(rel_fielda2).turn_off();
+            if (!(id(unload_saved) & 4)) id(rel_fielda3).turn_off();
+            ESP_LOGW("unload", "UNLOAD released - Field A lines 1-3 back to %d%d%d",
+                     id(unload_saved) & 1, (id(unload_saved) >> 1) & 1, (id(unload_saved) >> 2) & 1);
+          }
+
   # Open-time counters: +1 s per second a relay is on.
   - interval: 1s
     then:
