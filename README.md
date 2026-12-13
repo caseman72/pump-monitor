@@ -199,8 +199,8 @@ thermal overloads behind it.
 
 - **Pump Shutdown** (PLAN.md section 15; stopping at ~60 psi blew the suction
   line off in the pond):
-  1. Both CVs full open, and the **hard line** on: AO1 → pump-controller
-     D3 (10 V, ~1 ft inside the PLC box; no HA in the path).
+  1. Both CVs full open, and the **hard line** on: AO4 → pump-controller
+     D4 (10 V, ~1 ft inside the PLC box; no HA in the path).
      Pump-controller holds Field A lines 1–3 open while it is on, then
      puts each back as it was. The lines are the real unload: with both
      CVs dead the CVs do nothing.
@@ -212,11 +212,16 @@ thermal overloads behind it.
      Shutdown Status (Problem).
   3. Open the loop. Pump still running 120 s later → **STOP FAILED**
      (dead relay / module channel / wiring).
-  4. Pump stopped: the loop re-closes at once (the starter keeps the pump
-     off until a hand restart); 30 s later the hard line drops and the
-     CVs go back to Auto Lines.
-  - Wiring: Pump Monitor **AO1** → Pump Controller **D3**, and Pump
+  4. Pump stopped: 30 s later the hard line drops (lines back as they
+     were); 3 s after that the loop re-closes (the starter keeps the pump
+     off until a hand restart) and the CVs go back to Auto Lines. The loop
+     stays open until the lines are released, so the pump can't be
+     restarted with Field A 1–3 held open.
+  - Wiring: Pump Monitor **AO4** → Pump Controller **D4**, and Pump
     Monitor **GND** → Pump Controller **GND** (the input's return).
+    Pump Controller's side bench-tested 2026-12-12 (10 V jumper on D4): lines
+    1–3 open about 1 s after, and on release each goes back as it was (a
+    line already on stays on). Wire not run yet.
   - Bench 2026-12-08: with no pump running it does nothing ("pump is not
     running"). The unload path is untested until an attended stop.
 - **Starting the pump**: the starter is HAND–OFF–AUTO. Start in HAND

@@ -170,7 +170,7 @@ Every automatic action starts alert-only and is enabled one at a time
    when both CVs are dead (the recycle-proof case) the CVs do nothing.
    The request is a hard line **[decided 12-11, "Plan B"; HA path
    dropped: the boards sit side by side, ~1 ft of wire]**: Pump Monitor
-   AO1, 10 V → pump-controller D3. Pump-controller holds A1-A3 open while
+   AO4, 10 V → pump-controller D4. Pump-controller holds A1-A3 open while
    it is on, then puts each line back as it was (capped at 5 min).
    Wait for a valid reading under 30 psi, **up to 60 s [decided 12-11]**:
    the low point is while the opened lines fill (the switching dip);

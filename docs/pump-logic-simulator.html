@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pump logic simulator</title>
+<meta name="claude:search" content="An interactive simulator of an irrigation pump's safety logic: a live diagram of the pond, pump, pressure gauge, seven field lines, two recycle valves and their flow meters, with the two PLC boards' relay and input lights. Pick a failure such as a dead flow meter or a dead head and watch the recycle proof and the pump shutdown sequence play out step by step, with the status texts and phone alerts they raise. Like a control-room mimic panel or a PLC training rig.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Archivo:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--red:light-dark(#e4002b,#ff4d6a);--grey:light-dark(#8a8a8a,#777);--rule:light-dark(#ddd,#2a2a2a);--soft:light-dark(#f4f4f4,#181818);--water:light-dark(#1769d1,#4c9bff);--dry:light-dark(#c9c9c9,#3a3a3a);--amber:#ffc21a;--ok:light-dark(#0a7a3d,#3ccf7c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{border-top:10px solid var(--ink);padding-bottom:8px}
+h1{font:800 clamp(30px,4.4vw,46px)/1.05 Archivo,sans-serif;font-stretch:112%;margin:0 0 10px}
+h2{font:800 22px/1.1 Archivo,sans-serif;font-stretch:112%;margin:0 0 12px}
+h3{font:600 15px/1.2 Archivo,sans-serif;margin:0 0 8px}
+p{margin:0 0 10px;max-width:72ch}
+.lede{font-size:17px}
+.small{font-size:13px;color:var(--grey)}
+button,select{font:600 15px Archivo,sans-serif;min-height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{background:var(--soft)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button.on{background:var(--ink);color:var(--bg)}
+button.warn{border-color:var(--red);color:var(--red)}
+button.warn.on{background:var(--red);color:#fff}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.bar .lab{font-size:14px;font-weight:600;margin-right:4px}
+.grid{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.sheet{border:2px solid var(--ink);padding:8px;overflow-x:auto}
+.sheet svg{display:block;width:100%;min-width:640px;height:auto}
+.panel{border:2px solid var(--ink);padding:14px;margin-bottom:16px}
+.chk{display:flex;gap:10px;align-items:flex-start;padding:6px 0;font-size:15px;cursor:pointer}
+.chk input{width:22px;height:22px;margin:1px 0 0;accent-color:var(--red);flex:none}
+.chk b{font-weight:600}
+.ents{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;font-size:14px}
+.ents dt{color:var(--grey)}
+.ents dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.prob{color:var(--red)}.okc{color:var(--ok)}
+.boards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+@media(max-width:700px){.boards{grid-template-columns:minmax(0,1fr)}}
+.board{border:2px solid var(--ink);background:var(--soft);padding:14px}
+.leds{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:10px}
+.led{display:flex;gap:8px;align-items:center;font-size:13px;line-height:1.2}
+.led i{width:16px;height:16px;border-radius:50%;flex:none;background:var(--dry);border:1px solid rgba(0,0,0,.25)}
+.led.r.lit i{background:#ff2a2a;box-shadow:0 0 8px #ff2a2a}
+.led.y.lit i{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.led.b.lit i{background:#2f8cff;box-shadow:0 0 8px #2f8cff}
+.led small{display:block;color:var(--grey);font-size:12px}
+.grp{font-size:13px;font-weight:600;margin:12px 0 6px}
+.grp:first-of-type{margin-top:0}
+ol.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;padding:10px 0;border-bottom:1px solid var(--rule);color:var(--grey)}
+ol.steps li::before{content:counter(s);font:800 18px/34px Archivo,sans-serif;text-align:center;width:34px;height:34px;border:2px solid currentColor;border-radius:50%}
+ol.steps li.now{color:var(--ink)}
+ol.steps li.now::before{background:var(--red);border-color:var(--red);color:#fff}
+ol.steps li.done{color:var(--ink)}
+ol.steps li.done::before{content:"✓"}
+ol.steps li.bad{color:var(--red)}
+ol.steps li b{display:block;font-size:15px}
+ol.steps li span{font-size:14px}
+.meter{height:10px;background:var(--rule);margin-top:4px}
+.meter i{display:block;height:100%;background:var(--red);width:0}
+.pr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:14px;margin-bottom:10px}
+.pr .meter{grid-column:1/-1}
+.log{font-size:14px;max-height:320px;overflow-y:auto;border-top:2px solid var(--ink)}
+.log div{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;padding:6px 0;border-bottom:1px solid var(--rule)}
+.log time{color:var(--grey);font-variant-numeric:tabular-nums}
+.log .e{color:var(--red);font-weight:600}
+.log .w{font-weight:600}
+.ntfy{border:2px solid var(--ink);padding:10px 12px;margin-bottom:8px;font-size:14px;background:var(--soft)}
+.ntfy b{display:block}
+.clock{font:800 26px/1 Archivo,sans-serif;font-stretch:112%;font-variant-numeric:tabular-nums}
+footer{font-size:13px;color:var(--grey)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Pump logic simulator</h1>
+<p class="lede">The v3 firmware's recycle proof and Pump Shutdown, running live. Pick a failure and watch both boards react: what Pump Monitor decides, what Pump Controller does with the lines, and what Home Assistant shows and sends.</p>
+</div></header>
+
+<section class="band" style="padding-top:8px"><div class="wrap">
+<div class="bar">
+  <span class="lab">Scenario</span>
+  <span id="presets" class="bar" style="margin:0"></span>
+</div>
+<div class="bar">
+  <span class="clock" id="clock">0:00</span>
+  <button id="play" class="on">Pause</button>
+  <span class="lab" style="margin-left:8px">Speed</span>
+  <span id="speeds" class="bar" style="margin:0"></span>
+  <button id="startPump">Start pump (by hand)</button>
+  <button id="shutBtn" class="warn">Pump Shutdown</button>
+</div>
+
+<div class="grid">
+  <div>
+    <div class="sheet"><svg id="dia" viewBox="0 0 1000 430" role="img" aria-label="Live diagram: pond, pump, pressure gauge, seven field lines and the two recycle valves with flow meters"></svg></div>
+    <p class="small" style="margin-top:6px">Click a line on the diagram to turn it on or off, as HA would. Pressure follows the pump curve (psi = 61.3 − 0.001165·GPM²) with each open line as a nozzle (a line ≈ 80 GPM at 54 psi), so lines share the pump. The fill dip when lines open is drawn from the 10-09 measurement (52.9 → 25 psi in 8 s).</p>
+  </div>
+  <div>
+    <div class="panel">
+      <h2>Failures</h2>
+      <label class="chk"><input type="checkbox" id="f_fs1"><span><b>Flow meter 1 dead</b> (CV1 reads 0 GPM)</span></label>
+      <label class="chk"><input type="checkbox" id="f_fs2"><span><b>Flow meter 2 dead</b> (CV2 reads 0 GPM)</span></label>
+      <label class="chk"><input type="checkbox" id="f_low"><span><b>Running line chokes</b>: field flow drops to 30 GPM (dead head)</span></label>
+      <label class="chk"><input type="checkbox" id="f_wire"><span><b>Hard line cut</b> (AO4 → D4): the unload can't open lines</span></label>
+      <label class="chk"><input type="checkbox" id="f_rel5"><span><b>Pump won't stop</b>: REL5 or its module channel dead</span></label>
+      <label class="chk"><input type="checkbox" id="f_xdcr"><span><b>Transducer fault</b> (reading out of range)</span></label>
+      <label class="chk"><input type="checkbox" id="f_man"><span><b>Manual line open</b> (hand valve, about 100 GPM)</span></label>
+    </div>
+    <div class="panel">
+      <h2>Home Assistant</h2>
+      <dl class="ents" id="ents"></dl>
+    </div>
+  </div>
+</div>
+</div></section>
+
+<section class="band" style="background:var(--soft)"><div class="wrap">
+<h2>PLC lights</h2>
+<div class="boards">
+  <div class="board" style="background:var(--bg)"><h3>Pump Monitor</h3><div id="pmLeds"></div></div>
+  <div class="board" style="background:var(--bg)"><h3>Pump Controller</h3><div id="pcLeds"></div></div>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap grid">
+<div>
+  <h2>Recycle proof</h2>
+  <p>Runs every second while the pump runs and an auto line has the CVs open (25 % + 25 %). A meter under 1 GPM for 30 s is dead; 30 s of flow brings it back.</p>
+  <div id="proof"></div>
+  <ol class="steps" id="rules"></ol>
+</div>
+<div>
+  <h2>Pump Shutdown</h2>
+  <ol class="steps" id="seq"></ol>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap grid">
+<div><h2>Board log</h2><div class="log" id="log"></div></div>
+<div><h2>ntfy (Pump Monitor Alert)</h2><div id="ntfy"><p class="small">No alerts yet.</p></div></div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+<p>Modelled on pump-monitor.yaml and pump-controller.yaml as committed 12-12 (thresholds: no flow &lt; 1 GPM for 30 s, dead head ≥ 59.4 psi for 5 s, unload ≤ 60 s to a valid &lt; 30 psi, stop check 120 s, release 30 s after the stop, loop closed 3 s after the release, retry every 2 min, Pump Controller cap 5 min). The STOPPING, STOPPED and recycle texts are the firmware's own; the plain RUNNING / OFF wording stands in for its normal status. The relay that stops the pump is not wired yet.</p>
+</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const LINES=['A1','A2','A3','A4','B1','B2','B3'];
+const F={fs1:false,fs2:false,low:false,wire:false,rel5:false,xdcr:false,man:false};
+let S, speed=5, playing=true;
+
+function fresh(){
+  S={t:0,ft:0,pump:true,psi:53.8,lines:{A1:false,A2:false,A3:false,A4:false,B1:true,B2:false,B3:false},opened:{},
+     cv:[25,25],tgt:[25,25],rel5:true,ao4:false,
+     rs:0,d1:0,d2:0,g1:0,g2:0,hd:0,lastTry:-1e9,
+     stopping:false,phase:'',phaseT:0,unloadT0:0,stopFailed:false,abortT:-1,
+     d4raw:false,d4:false,d4since:0,ua:false,saved:0,uSince:0,ublk:false,
+     lg:{},log:[],ntfy:[],prevRec:false,prevShut:false,seqMark:{}};
+  for(const k of LINES) S.opened[k]=-999;
+}
+const autoRunning=()=>LINES.some(k=>S.lines[k]);
+const readingOk=()=>!F.xdcr;
+const pumpRunning=()=>readingOk()&&S.psi>10;
+const unloaded=()=>readingOk()&&S.psi<30;
+const fmt=t=>{t=Math.floor(t);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
+function log(msg,cls=''){S.log.unshift({t:S.t,msg,cls});if(S.log.length>80)S.log.pop()}
+
+// Each line acts as a nozzle: GPM = K·√psi. K from "a line ≈ 80 GPM at 53.8 psi";
+// a choked line ≈ 30 GPM at 60 psi; a manual line ≈ 100 GPM at 49 psi.
+const K_LINE=80/Math.sqrt(53.8), K_CHOKE=30/Math.sqrt(60.25), K_MAN=100/Math.sqrt(49);
+const lineGpm=k=>S.lg[k]||0;
+const heldByPc=k=>S.ua&&['A1','A2','A3'].includes(k)&&!(S.saved>>['A1','A2','A3'].indexOf(k)&1);
+const chokeLine=()=>LINES.find(k=>S.lines[k]&&!heldByPc(k));
+const lineK=k=>!S.lines[k]?0:(F.low&&k===chokeLine())?K_CHOKE:K_LINE;
+const meterGpm=i=>S.pump? Math.min(S.cv[i],50)*0.0923 : 0;
+const meterRead=i=>(i?F.fs2:F.fs1)?0:meterGpm(i);
+
+function autoApply(){
+  if(S.stopping) return;
+  const t=autoRunning()?25:0;
+  if(t===0) S.rs=0;
+  let t1=t,t2=t;
+  if(S.rs===1) t2=Math.max(t2,50);
+  if(S.rs===2) t1=Math.max(t1,50);
+  if(S.tgt[0]!==t1||S.tgt[1]!==t2) log(`Auto Lines ${t?'ON':'OFF'} - CVs to ${t1} % / ${t2} %`);
+  S.tgt=[t1,t2];
+}
+
+function startStop(why){
+  if(!pumpRunning()&&readingOk()){log('Pump Shutdown: pump is not running');return}
+  S.stopping=true;S.phase='unload';S.unloadT0=S.t;S.phaseT=S.t;
+  S.tgt=[100,100];S.ao4=true;
+  log(`Pump Shutdown${why?' ('+why+')':''}: unloading at ${readingOk()?S.psi.toFixed(1):'NaN'} psi`,'w');
+}
+
+function fw(){ // Pump Monitor, once per second
+  // Pump Shutdown sequence
+  if(S.stopping){
+    if(S.phase==='unload'){
+      if(unloaded()){S.phase='loop';S.phaseT=S.t;S.rel5=false;log(`Pump Shutdown: ${S.psi.toFixed(1)} psi - opening the pump loop`,'w');log('loop OPEN (REL5 released)')}
+      else if(S.t-S.unloadT0>=60){
+        log(`STOP ABORTED - still ${readingOk()?S.psi.toFixed(1):'NaN'} psi after 60 s of unload (hard line to pump-controller? Field A lines open? transducer OK?) - pump left running`,'e');
+        S.stopFailed=true;S.ao4=false;S.stopping=false;S.phase='aborted';S.abortT=S.t;autoApply();
+      }
+    }else if(S.phase==='loop'){
+      if(!pumpRunning()&&readingOk()){S.phase='after';S.phaseT=S.t;S.stopFailed=false;log('Pump stopped - releasing the lines in 30 s, then the loop closes','w')}
+      else if(S.t-S.phaseT>=120&&!S.stopFailed){S.stopFailed=true;log('STOP FAILED - pump still running 120 s after the loop opened - check relay / module channel','e')}
+    }else if(S.phase==='after'&&S.t-S.phaseT>=30){
+      S.ao4=false;S.phase='close';S.phaseT=S.t;
+    }else if(S.phase==='close'&&S.t-S.phaseT>=3){
+      S.rel5=true;S.stopping=false;S.phase='done';log('Lines released - loop re-closed (restart by hand)','w');log('loop CLOSED (REL5 energized)');autoApply();
+    }
+  }
+  // Recycle proof
+  if(S.stopping) return;
+  if(!pumpRunning()){
+    S.d1=S.d2=S.g1=S.g2=S.hd=0;
+    if(S.rs!==0){S.rs=0;log('pump stopped - recycle alert cleared');autoApply()}
+    return;
+  }
+  const c1=S.cv[0]>=25&&S.tgt[0]>=25, c2=S.cv[1]>=25&&S.tgt[1]>=25;
+  const f1=meterRead(0)>=1, f2=meterRead(1)>=1;
+  S.d1=c1&&!f1?S.d1+1:0; S.d2=c2&&!f2?S.d2+1:0;
+  S.g1=c1&&f1?S.g1+1:0;  S.g2=c2&&f2?S.g2+1:0;
+  const dead1=S.d1>=30, dead2=S.d2>=30;
+  if(S.rs===3){
+    if(S.g1>=30||S.g2>=30){S.rs=0;S.hd=0;log('recycle flow back - OK');autoApply();return}
+    S.hd=readingOk()&&S.psi>=59.4?S.hd+1:0;
+    if(S.hd>=5&&S.t-S.lastTry>120){S.lastTry=S.t;log(`DEAD HEAD: no recycle, ${S.psi.toFixed(1)} psi >= 59.4 - Pump Shutdown`,'e');startStop()}
+  }else if(S.rs===0){
+    if(dead1&&dead2){S.rs=3;log(`NO RECYCLE FLOW (CV1 ${meterRead(0).toFixed(2)}, CV2 ${meterRead(1).toFixed(2)} GPM) - running on field flow, shutdown on dead head`,'e')}
+    else if(dead1){S.rs=1;log('CV1 NO FLOW for 30 s - CV2 to 50 %','e');autoApply()}
+    else if(dead2){S.rs=2;log('CV2 NO FLOW for 30 s - CV1 to 50 %','e');autoApply()}
+  }else if(S.rs===1){
+    if(dead2){S.rs=3;log('CV2 NO FLOW too - NO RECYCLE FLOW, running on field flow, shutdown on dead head','e')}
+    else if(S.g1>=30){S.rs=0;log('CV1 flow back - OK');autoApply()}
+  }else if(S.rs===2){
+    if(dead1){S.rs=3;log('CV1 NO FLOW too - NO RECYCLE FLOW, running on field flow, shutdown on dead head','e')}
+    else if(S.g2>=30){S.rs=0;log('CV2 flow back - OK');autoApply()}
+  }
+}
+
+function pc(){ // Pump Controller, once per second
+  const req=S.d4;
+  if(!req) S.ublk=false;
+  const A=['A1','A2','A3'];
+  if(req&&!S.ua&&!S.ublk){
+    S.saved=A.reduce((m,k,i)=>m|(S.lines[k]?1<<i:0),0);S.ua=true;S.uSince=S.t;
+    log(`PC: UNLOAD requested by Pump Monitor - Field A lines 1-3 open (were ${A.map((k,i)=>S.saved>>i&1).join('')})`,'w');
+    A.forEach(k=>setLine(k,true,true));
+  }else if(S.ua&&(!req||S.t-S.uSince>300)){
+    if(req){S.ublk=true;log('PC: UNLOAD held 300 s - capped, request ignored until it clears','e')}
+    S.ua=false;
+    A.forEach((k,i)=>{if(!(S.saved>>i&1))setLine(k,false,true)});
+    log(`PC: UNLOAD released - Field A lines 1-3 back to ${A.map((k,i)=>S.saved>>i&1).join('')}`,'w');
+  }
+}
+
+function setLine(k,on,byPc){
+  if(S.lines[k]===on) return;
+  S.lines[k]=on; if(on) S.opened[k]=S.t;
+  if(!byPc) log(`HA: Field ${k[0]} Line ${k[1]} ${on?'ON':'OFF'}`);
+  autoApply();
+}
+
+function physics(dt){
+  S.t+=dt;
+  // valves: 100 % in 3.55 s
+  for(const i of [0,1]){const d=S.tgt[i]-S.cv[i],st=100/3.55*dt;S.cv[i]=Math.abs(d)<=st?S.tgt[i]:S.cv[i]+Math.sign(d)*st}
+  // hard line with Pump Controller's 1 s filter
+  const raw=S.ao4&&!F.wire;
+  if(raw!==S.d4raw){S.d4raw=raw;S.d4since=S.t}
+  if(S.d4!==raw&&S.t-S.d4since>=1) S.d4=raw;
+  // pump stops ~1 s after the loop opens, unless REL5 is dead
+  if(S.pump&&!S.rel5&&!F.rel5&&S.t-S.phaseT>1){S.pump=false;log('starter dropped - pump OFF','w')}
+  // pressure
+  let target=0;S.lg={};
+  if(S.pump){
+    const kt=LINES.reduce((a,k)=>a+lineK(k),0)+(F.man?K_MAN:0), rec=meterGpm(0)+meterGpm(1);
+    let lo=0,hi=61.3;for(let i=0;i<30;i++){const m=(lo+hi)/2,q=kt*Math.sqrt(m)+rec;(61.3-0.001165*q*q>m)?lo=m:hi=m}
+    target=lo;for(const k of LINES)S.lg[k]=Math.round(lineK(k)*Math.sqrt(lo));
+    let dip=0;for(const k of LINES){if(!S.lines[k])continue;const a=S.t-S.opened[k];if(a>=0&&a<45)dip+=11*Math.min(1,a/2)*(1-a/45)}
+    target=Math.max(Math.min(target,18),target-dip); // the measured dip bottomed near 25 psi, never near 0
+  }
+  S.psi+=(target-S.psi)*Math.min(1,dt/1.2);
+  if(Math.floor(S.t)!==Math.floor(S.t-dt)){fw();pc();alerts()}
+}
+
+function statusText(){
+  if(S.stopping){
+    if(S.phase==='unload')return 'STOPPING - unloading (CVs open, Field A lines 1-3 via hard line)';
+    if(S.phase==='loop')return S.stopFailed?'STOP FAILED - pump still running 120 s after the loop opened - check relay / module channel':'STOPPING - loop open, waiting for the pump to stop';
+    if(S.phase==='after'||S.phase==='close')return 'STOPPED by Pump Shutdown - releasing lines, loop open';
+  }
+  if(!readingOk())return 'SENSOR FAULT - transducer reading out of range';
+  if(!pumpRunning())return S.phase==='done'?'STOPPED by Pump Shutdown - restart by hand':'OFF';
+  const suf=['',' - CV1 NO FLOW, CV2 at 50 %',' - CV2 NO FLOW, CV1 at 50 %',' - NO RECYCLE FLOW on either CV (running on field flow; shutdown on dead head)'][S.rs];
+  return `RUNNING ${S.psi.toFixed(1)} psi`+suf;
+}
+function alerts(){
+  const rec=S.rs!==0, sh=S.stopFailed;
+  const push=(what,bad)=>{S.ntfy.unshift({t:S.t,title:(bad?'⚠️ ':'✅ ')+what+(bad?' problem':' OK'),msg:`${statusText()} — ${readingOk()?S.psi.toFixed(1):'unavailable'} psi`});if(S.ntfy.length>12)S.ntfy.pop()};
+  if(rec!==S.prevRec){push('Recycle',rec);S.prevRec=rec}
+  if(sh!==S.prevShut){push('Pump Shutdown',sh);S.prevShut=sh}
+}
+
+// ---------- drawing ----------
+function valve(x,y,open,lab,on){
+  const c=open?'var(--water)':'var(--bg)';
+  return `<g><path d="M${x-14},${y-11} L${x+14},${y+11} L${x+14},${y-11} L${x-14},${y+11} Z" fill="${c}" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+  ${lab?`<text x="${x}" y="${y-18}" text-anchor="middle" font-size="13" font-weight="600" fill="currentColor">${lab}</text>`:''}</g>`;
+}
+function draw(){
+  const P=S.pump, pipe=on=>on?'var(--water)':'var(--dry)';
+  const any=P&&(LINES.some(k=>S.lines[k])||F.man||S.cv[0]>0||S.cv[1]>0);
+  let s=`<defs><linearGradient id="pond" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5aa9e6"/><stop offset="1" stop-color="#1b4f8f"/></linearGradient></defs>`;
+  // pond
+  s+=`<path d="M18,215 Q95,198 172,215 L172,412 L18,412 Z" fill="url(#pond)"/><text x="95" y="400" text-anchor="middle" font-size="14" font-weight="600" fill="#fff">Pond</text>`;
+  // suction + pump
+  s+=`<path d="M150,240 H210" stroke="${pipe(P)}" stroke-width="9" fill="none"/>`;
+  s+=`<circle cx="250" cy="240" r="40" fill="${P?'var(--ink)':'var(--bg)'}" stroke="var(--ink)" stroke-width="3"/>`;
+  s+=`<g transform="rotate(${P?(S.t*720)%360:0} 250 240)"><path d="M250,212 Q262,240 250,240 Q238,240 250,212 M278,240 Q250,252 250,240 Q250,228 278,240 M250,268 Q238,240 250,240 Q262,240 250,268 M222,240 Q250,228 250,240 Q250,252 222,240" fill="${P?'var(--bg)':'var(--grey)'}"/></g>`;
+  s+=`<text x="250" y="188" text-anchor="middle" font-size="14" font-weight="600" fill="currentColor">Pump ${P?'ON':'OFF'}</text>`;
+  // mainline
+  s+=`<path d="M290,240 H540" stroke="${pipe(any)}" stroke-width="9" fill="none" stroke-linejoin="round"/>`;
+  // gauge
+  const gx=380,gy=170,r=50,ang=v=>(-210+Math.min(100,Math.max(0,v))*2.4)*Math.PI/180;
+  const pt=(v,rr)=>[gx+rr*Math.cos(ang(v)),gy+rr*Math.sin(ang(v))];
+  s+=`<path d="M${gx},240 V${gy+r}" stroke="var(--ink)" stroke-width="4"/>`;
+  s+=`<circle cx="${gx}" cy="${gy}" r="${r}" fill="var(--bg)" stroke="var(--ink)" stroke-width="3"/>`;
+  for(let v=0;v<=100;v+=10){const[a,b]=pt(v,r-4),[c,d]=pt(v,r-(v%50?10:14));s+=`<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="var(--ink)" stroke-width="${v%50?1.5:2.5}"/>`}
+  for(const [v,c] of [[30,'var(--water)'],[59.4,'var(--red)']]){const[a,b]=pt(v,r+2),[c2,d]=pt(v,r-16);s+=`<line x1="${a}" y1="${b}" x2="${c2}" y2="${d}" stroke="${c}" stroke-width="4"/>`}
+  const show=readingOk()?S.psi:0,[nx,ny]=pt(show,r-8);
+  s+=`<line x1="${gx}" y1="${gy}" x2="${nx}" y2="${ny}" stroke="var(--red)" stroke-width="3.5" stroke-linecap="round"/><circle cx="${gx}" cy="${gy}" r="5" fill="var(--ink)"/>`;
+  s+=`<text x="${gx}" y="${gy+30}" text-anchor="middle" font-size="18" font-weight="800" fill="currentColor">${readingOk()?S.psi.toFixed(1):'FAULT'}</text><text x="${gx}" y="${gy-62}" text-anchor="middle" font-size="13" fill="currentColor">psi · <tspan fill="var(--water)">30 stop</tspan> · <tspan fill="var(--red)">59.4 dead head</tspan></text>`;
+  // header + 7 lines
+  const ys={A1:40,A2:72,A3:104,A4:136,B1:196,B2:228,B3:260};
+  s+=`<path d="M540,40 V260" stroke="${pipe(any)}" stroke-width="9"/>`;
+  s+=`<text x="975" y="24" text-anchor="end" font-size="13" font-weight="600" fill="currentColor">Field A</text><text x="975" y="180" text-anchor="end" font-size="13" font-weight="600" fill="currentColor">Field B</text>`;
+  for(const k of LINES){
+    const y=ys[k],on=S.lines[k],g=lineGpm(k),held=S.ua&&['A1','A2','A3'].includes(k);
+    s+=`<g data-line="${k}" style="cursor:pointer"><rect x="545" y="${y-15}" width="440" height="30" fill="transparent"/>`;
+    s+=`<path d="M540,${y} H600" stroke="${pipe(any)}" stroke-width="6"/><path d="M630,${y} H930" stroke="${pipe(on&&P)}" stroke-width="6" ${on&&P?'stroke-dasharray="14 8" stroke-dashoffset="'+(-S.t*40%22)+'"':''}/>`;
+    s+=`<path d="M601,${y-10} L629,${y+10} L629,${y-10} L601,${y+10} Z" fill="${on?'var(--water)':'var(--bg)'}" stroke="var(--ink)" stroke-width="2"/>`;
+    s+=`<text x="652" y="${y-8}" font-size="13" font-weight="600" fill="currentColor">${k}${held?' · unload':''}</text><text x="930" y="${y-8}" text-anchor="end" font-size="13" fill="currentColor">${on?(P?g+' GPM':'no pump'):'off'}</text></g>`;
+  }
+  // recycle branch
+  s+=`<path d="M470,240 V385" stroke="${pipe(P&&(S.cv[0]>0||S.cv[1]>0))}" stroke-width="7"/>`;
+  for(const i of [0,1]){
+    const y=i?385:335,fl=meterGpm(i)>0,dead=i?F.fs2:F.fs1,rd=meterRead(i);
+    s+=`<path d="M470,${y} H172" stroke="${pipe(fl)}" stroke-width="6" ${fl?'stroke-dasharray="12 8" stroke-dashoffset="'+(S.t*30%20)+'"':''}/>`;
+    s+=`<path d="M392,${y-11} L420,${y+11} L420,${y-11} L392,${y+11} Z" fill="${S.cv[i]>0?'var(--water)':'var(--bg)'}" stroke="var(--ink)" stroke-width="2"/>`;
+    s+=`<text x="406" y="${y-16}" text-anchor="middle" font-size="13" font-weight="600" fill="currentColor">CV${i+1} ${Math.round(S.cv[i])} %</text>`;
+    s+=`<circle cx="320" cy="${y}" r="15" fill="var(--bg)" stroke="${dead?'var(--red)':'var(--ink)'}" stroke-width="2.5"/>`;
+    s+=dead?`<path d="M311,${y-9} L329,${y+9} M329,${y-9} L311,${y+9}" stroke="var(--red)" stroke-width="3"/>`:`<g transform="rotate(${fl?(S.t*600)%360:0} 320 ${y})"><path d="M320,${y-10} V${y+10} M310,${y} H330" stroke="var(--ink)" stroke-width="2.5"/></g>`;
+    s+=`<text x="320" y="${y-20}" text-anchor="middle" font-size="13" font-weight="600" fill="${dead?'var(--red)':'currentColor'}">FS${i+1} ${rd.toFixed(1)} GPM</text>`;
+  }
+  if(F.man) s+=`<text x="540" y="300" font-size="13" font-weight="600" fill="currentColor">+ manual line 100 GPM</text>`;
+  $('dia').innerHTML=s;
+}
+
+const led=(c,on,lab,sub)=>`<div class="led ${c}${on?' lit':''}"><i></i><span>${lab}<small>${sub}</small></span></div>`;
+function drawLeds(){
+  const mv=i=>S.cv[i]!==S.tgt[i], up=i=>S.tgt[i]>S.cv[i];
+  const blink=i=>meterRead(i)>=0.05&&Math.floor(S.t*6)%2===0;
+  $('pmLeds').innerHTML=`<div class="grp">Relays</div><div class="leds">${
+    led('r',mv(0)&&!up(0),'REL1','CV1 close')+led('r',mv(0)&&up(0),'REL2','CV1 open')+led('r',mv(1)&&!up(1),'REL3','CV2 close')+led('r',mv(1)&&up(1),'REL4','CV2 open')+led('r',S.rel5,'REL5','pump loop')+led('r',false,'REL6','spare')}</div>
+    <div class="grp">Digital inputs</div><div class="leds">${led('y',blink(0),'D1','FS1 pulses')+led('y',blink(1),'D2','FS2 pulses')+led('y',false,'D3','spare')+led('y',false,'D4','spare')}</div>
+    <div class="grp">Analog out</div><div class="leds">${led('b',S.ao4,'AO4','unload 10 V')}</div>`;
+  $('pcLeds').innerHTML=`<div class="grp">Relays</div><div class="leds">${
+    led('r',false,'REL1','lawn 1')+led('r',false,'REL2','lawn 2')+['A1','A2','A3','A4'].map((k,i)=>led('r',S.lines[k],'REL'+(i+3),'Line '+k)).join('')}</div>
+    <div class="grp">Analog out → Field B relay module</div><div class="leds">${['B1','B2','B3'].map((k,i)=>led('b',S.lines[k],'AO'+(i+1),'Line '+k)).join('')}</div>
+    <div class="grp">Digital inputs</div><div class="leds">${led('y',S.d4raw,'D4','unload request')}</div>`;
+}
+function drawEnts(){
+  const rec=S.rs!==0, sh=S.stopFailed;
+  const rows=[['Pump Status',statusText(),''],['Recycle Status',rec?'Problem':'OK',rec?'prob':'okc'],['Pump Shutdown Status',sh?'Problem':'OK',sh?'prob':'okc'],
+    ['Pump Pressure',readingOk()?S.psi.toFixed(1)+' psi':'unavailable',''],['CV1 Recycle Flow',meterRead(0).toFixed(2)+' gal/min',''],['CV2 Recycle Flow',meterRead(1).toFixed(2)+' gal/min',''],
+    ['Unload Request (hard line)',S.d4?'on':'off',S.d4?'prob':'']];
+  $('ents').innerHTML=rows.map(([a,b,c])=>`<dt>${a}</dt><dd class="${c}">${b}</dd>`).join('');
+}
+function drawProof(){
+  const running=pumpRunning(), cvs=S.tgt[0]>=25||S.tgt[1]>=25;
+  const bars=[['CV1 no flow',S.d1,30],['CV2 no flow',S.d2,30],['Dead head (≥ 59.4 psi)',S.hd,5]];
+  const idle=!running?'Idle: pump not running'+(F.xdcr?' (as far as the board can tell: no valid reading)':''):!cvs?'Idle: no auto line running, CVs closed':'Watching';
+  $('proof').innerHTML=`<p class="small" style="color:var(--ink);font-weight:600">${idle}</p>`+bars.map(([l,v,m])=>`<div class="pr"><span>${l}</span><span>${Math.min(v,m)} / ${m} s</span><div class="meter"><i style="width:${Math.min(100,v/m*100)}%"></i></div></div>`).join('');
+  const R=[['All meters flowing','CVs 25 % + 25 %; nothing to do.',0],['Failure 1: one meter dead','The other CV opens to 50 % (same 4.6 GPM recycle); the dead CV is left as it is. Recycle Status → Problem, ntfy.',S.rs===1||S.rs===2],
+    ['Failure 2: both meters dead, pressure OK','Keep running on the field line. Pump Status says so; ntfy. No shutdown.',S.rs===3&&S.hd===0],['Failure 3: both dead and a dead head','≥ 59.4 psi (under 40 GPM) for 5 s → Pump Shutdown. A failed attempt retries every 2 min.',S.rs===3&&S.hd>0]];
+  R[0][2]=S.rs===0;
+  $('rules').innerHTML=R.map(([b,t,on])=>`<li class="${on?'now':''}"><span><b>${b}</b><span>${t}</span></span></li>`).join('');
+}
+function drawSeq(){
+  const ph=S.phase, el=x=>Math.max(0,Math.floor(S.t-x));
+  const st=[
+    ['Unload','CVs → 100 %; AO4 → 10 V → Pump Controller D4 (1 s filter) → Field A lines 1–3 open.',ph==='unload'?'now':['loop','after','close','done'].includes(ph)?'done':ph==='aborted'?'done':''],
+    ['Wait for the fill dip',ph==='unload'?`Valid reading under 30 psi, up to 60 s: ${el(S.unloadT0)} s so far.`:'Valid reading under 30 psi, up to 60 s. Still high → STOP ABORTED: pump left running, lines back, Shutdown Status Problem.',ph==='unload'?'now':ph==='aborted'?'bad':['loop','after','close','done'].includes(ph)?'done':''],
+    ['Open the loop',ph==='loop'?`REL5 released; waiting for the pump to stop: ${el(S.phaseT)} s${S.stopFailed?' — STOP FAILED':''}.`:'REL5 released → starter drops. Still running at 120 s → STOP FAILED.',ph==='loop'?(S.stopFailed?'bad':'now'):['after','close','done'].includes(ph)?'done':''],
+    ['Release the lines',ph==='after'?`Pump stopped; REL5 stays open. In ${Math.max(0,30-el(S.phaseT))} s: AO4 off → Pump Controller puts each line back as it was.`:'Pump stopped; REL5 stays open. 30 s later: AO4 off → Pump Controller puts each line back as it was.',ph==='after'?'now':['close','done'].includes(ph)?'done':''],
+    ['Close the loop',ph==='close'?`In ${Math.max(0,3-el(S.phaseT))} s: REL5 closes; the starter keeps the pump off until a hand restart. CVs back to Auto Lines.`:'3 s after AO4 drops: REL5 closes; the starter keeps the pump off until a hand restart. CVs back to Auto Lines.',ph==='close'?'now':ph==='done'?'done':'']];
+  $('seq').innerHTML=st.map(([b,t,c])=>`<li class="${c}"><span><b>${b}</b><span>${t}</span></span></li>`).join('')+
+    (ph==='aborted'&&S.rs===3?`<p class="small" style="margin-top:10px;color:var(--red)">Next dead-head try in ${Math.max(0,Math.ceil(120-(S.t-S.lastTry)))} s.</p>`:'');
+}
+function drawLog(){
+  $('log').innerHTML=S.log.map(l=>`<div><time>${fmt(l.t)}</time><span class="${l.cls}">${l.msg}</span></div>`).join('');
+  $('ntfy').innerHTML=S.ntfy.length?S.ntfy.map(n=>`<div class="ntfy"><b>${n.title}</b>${n.msg} <span class="small">at ${fmt(n.t)}</span></div>`).join(''):'<p class="small">No alerts yet.</p>';
+}
+function render(){$('clock').textContent=fmt(S.t);draw();drawLeds();drawEnts();drawProof();drawSeq();drawLog();
+  const ns=S.pump||!S.rel5;$('startPump').disabled=ns;$('startPump').style.opacity=ns?.4:1}
+
+// ---------- controls ----------
+const PRESETS=[
+  ['Normal',{}],
+  ['Failure 1: one meter',{fs1:true}],
+  ['Failure 2: both meters',{fs1:true,fs2:true}],
+  ['Failure 3: dead head',{fs1:true,fs2:true,low:true}],
+  ['Shutdown, wire cut',{fs1:true,fs2:true,low:true,wire:true}],
+  ['Shutdown, pump won\'t stop',{fs1:true,fs2:true,low:true,rel5:true}]];
+$('presets').innerHTML=PRESETS.map(([n],i)=>`<button data-p="${i}">${n}</button>`).join('');
+$('presets').onclick=e=>{const b=e.target.closest('button');if(!b)return;fresh();
+  for(const k in F){F[k]=!!PRESETS[b.dataset.p][1][k];$('f_'+k).checked=F[k]}
+  [...$('presets').children].forEach(x=>x.classList.toggle('on',x===b));log('Scenario: '+PRESETS[b.dataset.p][0]);render()};
+$('speeds').innerHTML=[1,5,20].map(v=>`<button data-s="${v}" class="${v===speed?'on':''}">${v}×</button>`).join('');
+$('speeds').onclick=e=>{const b=e.target.closest('button');if(!b)return;speed=+b.dataset.s;[...$('speeds').children].forEach(x=>x.classList.toggle('on',x===b))};
+$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause':'Play';$('play').classList.toggle('on',playing)};
+$('shutBtn').onclick=()=>{if(!S.stopping)startStop('button')};
+$('startPump').onclick=()=>{if(S.pump||!S.rel5)return;S.pump=true;log('Pump started by hand'+(S.stopping?' (Pump Shutdown still finishing: lines and CVs release on schedule)':''),'w');for(const k of LINES)if(S.lines[k])S.opened[k]=S.t};
+for(const k in F) $('f_'+k).onchange=e=>{F[k]=e.target.checked;log(`${e.target.closest('label').querySelector('b').textContent}: ${F[k]?'on':'off'}`);render()};
+$('dia').addEventListener('click',e=>{const g=e.target.closest('[data-line]');if(!g)return;const k=g.dataset.line;setLine(k,!S.lines[k]);render()});
+
+fresh();log('Pump running, Field B Line 1 on, CVs at 25 % + 25 %');
+$('presets').children[0].classList.add('on');
+render();
+setInterval(()=>{if(!playing)return;const steps=Math.round(speed);for(let i=0;i<steps;i++)physics(0.1);render()},100);
+}
+</script>
+</body>
+</html>

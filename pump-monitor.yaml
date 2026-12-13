@@ -113,9 +113,9 @@ substitutions:
   reading_ok: "(!isnan(id(pump_pressure).state) && id(pressure_volts).state > 0.7f && id(pressure_volts).state < 5.3f)"
   unloaded: "(${reading_ok} && id(pump_pressure).state < ${stop_psi})"
   unload_max_s: "60"
-  # The unload request is a HARD LINE (Casey 12-11, "Plan B"): AO1 (GPIO18,
-  # 0/10 V) into pump-controller D3, ~1 ft inside the PLC box. No HA in the
-  # path. Pump-controller owns the lines: while D3 is on it holds Field A
+  # The unload request is a HARD LINE (Casey 12-11, "Plan B"): AO4 (GPIO21,
+  # 0/10 V) into pump-controller D4, ~1 ft inside the PLC box. No HA in the
+  # path. Pump-controller owns the lines: while D4 is on it holds Field A
   # lines 1-3 open, then puts them back as they were.
 
   # ICE relay polarity. "true": pump loop runs through the module's NO
@@ -673,10 +673,11 @@ script:
   #      back as they were), alert.
   #   3. Open the loop (relay). Pump still running 120 s later -> STOP
   #      FAILED alert (dead relay / module channel / wiring).
-  #   4. Pump stopped (< 10 psi): loop re-closed at once (the latching
-  #      starter keeps the pump off until a hand restart); 30 s later the
-  #      request is released (lines back as they were) and the CVs go back
-  #      to Auto Lines. No HA anywhere in this sequence.
+  #   4. Pump stopped (< 10 psi): 30 s later the request is released
+  #      (lines back as they were); 3 s after that the loop is re-closed
+  #      (the latching starter keeps the pump off until a hand restart) and
+  #      the CVs go back to Auto Lines. The loop stays open until then, so
+  #      the pump can't be restarted with Field A 1-3 held open (Casey 12-12). No HA anywhere in this sequence.
   - id: pump_stop
     mode: single
     then:
@@ -737,13 +738,21 @@ script:
                         - wait_until:
                             condition:
                               lambda: 'return !id(pump_running).state;'
+                  # The loop stays OPEN until the lines are released (Casey
+                  # 12-12): no hand restart while Field A 1-3 are held open.
                   - lambda: |-
-                      id(ice_loop_open) = false;
-                      ESP_LOGW("stop", "Pump stopped - loop re-closed (restart by hand)");
-                      id(pump_status).publish_state("STOPPED by Pump Shutdown - restart by hand");
-                  - script.execute: ice_apply
+                      ESP_LOGW("stop", "Pump stopped - releasing the lines in 30 s, then the loop closes");
+                      id(pump_status).publish_state("STOPPED by Pump Shutdown - releasing lines, loop open");
                   - delay: 30s
                   - output.turn_off: unload_hardline
+                  # pump-controller drops the lines 1-2 s after AO4 (1 s filter
+                  # + its 1 s check); close the loop only after that.
+                  - delay: 3s
+                  - lambda: |-
+                      id(ice_loop_open) = false;
+                      ESP_LOGW("stop", "Lines released - loop re-closed (restart by hand)");
+                      id(pump_status).publish_state("STOPPED by Pump Shutdown - restart by hand");
+                  - script.execute: ice_apply
                   - lambda: 'id(stopping) = false;'
                   - script.execute: auto_apply
 
@@ -938,12 +947,12 @@ sensor:
       unit_of_measurement: "pulses"
 
 output:
-  # PLAN B hard line to pump-controller D3 (see stop_psi). AO1 is
-  # GPIO18 PWM -> LM224: a steady HIGH = ~10 V out. Low at boot and reset,
+  # PLAN B hard line to pump-controller D4 (see stop_psi). AO4 is
+  # GPIO21 PWM -> LM224: a steady HIGH = ~10 V out. Low at boot and reset,
   # so a rebooting board never asks for lines.
   - platform: gpio
     id: unload_hardline
-    pin: GPIO18
+    pin: GPIO21
 
 binary_sensor:
   # D3/D4 (GPIO10/11) are unused (meters on D1/D2). Plain pulled-down
