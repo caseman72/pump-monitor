@@ -150,18 +150,6 @@ esphome:
   on_boot:
     priority: -100
     then:
-      # Flow meter inputs D3/D4: ESP-IDF's pulse counter driver enables the
-      # internal PULL-UP on its pins; through the board's yellow LED that
-      # holds the pin at ~1.77 V = HIGH, so the opto's HIGH pulse makes no
-      # edge (bench 12-11: dim LEDs, 0 pulses). Pull down instead: idle 0 V.
-      - lambda: |-
-          gpio_pullup_dis(GPIO_NUM_10);  gpio_pulldown_en(GPIO_NUM_10);
-          gpio_pullup_dis(GPIO_NUM_11);  gpio_pulldown_en(GPIO_NUM_11);
-          // D1/D2 (GPIO4/5) are unused: their power-on pull-up (JTAG pins)
-          // glows the yellow LED dimly. Dark = no signal. Reset clears this,
-          // so it cannot affect strapping at boot.
-          gpio_pullup_dis(GPIO_NUM_4);   gpio_pulldown_en(GPIO_NUM_4);
-          gpio_pullup_dis(GPIO_NUM_5);   gpio_pulldown_en(GPIO_NUM_5);
       # Seed every reported position from the firmware's own restored
       # globals. ESPHome's Valve::position is an uninitialized float, so on
       # a first boot with no saved valve state it reports RAM garbage
@@ -899,19 +887,21 @@ sensor:
 
   # Recycle flow MEASURED (SAFETY.md section 3; wiring in
   # docs/pump-monitor-schematic.html): one meter per CV return, sensor
-  # powered from 10V OUT, signal into the opto inputs D3 (GPIO10) / D4
-  # (GPIO11). Measurement only so far - nothing acts on these yet.
-  # NOT D1/D2 (GPIO4/5): C6 strapping pins, and they failed on the bench
-  # (12-11) - most likely the pulse-counter pull-up (see on_boot), found
-  # later; not retested. D3 -> GPIO10 counts with the pull-down fix.
-  # Board input: the D terminal must be driven HIGH (10 V on D3 -> GPIO10
-  # HIGH, bench 12-11), so the meter must SOURCE current. The opto output
+  # powered from 10V OUT, signal into the opto inputs D1 (GPIO4) / D2
+  # (GPIO5); bench 12-12: all four D inputs count. GPIO4/5 are the C6's
+  # JTAG strapping pins, inert with default eFuses.
+  # Board input: the D terminal must be driven HIGH (10 V on a D input ->
+  # its GPIO HIGH, bench 12-11), so the meter must SOURCE current. The opto output
   # drives the GPIO HIGH; do not add an internal pull-up.
   # The totals are raw pulses, for the bucket calibration of K.
   - platform: pulse_counter
     name: "CV1 Recycle Flow"
     id: cv1_meter_gpm
-    pin: {number: GPIO10, mode: {input: true}}   # D3. No pull-up: the board sets the idle level
+    # D1. Plain interrupt counting (use_pcnt: false) so the pin mode below
+    # holds: the hardware counter (PCNT) forces its own pull-up, which
+    # through the board's LED kept the pin HIGH - no edges (bench 12-11).
+    pin: {number: GPIO4, mode: {input: true, pulldown: true}, ignore_strapping_warning: true}
+    use_pcnt: false
     count_mode: {rising_edge: INCREMENT, falling_edge: DISABLE}
     update_interval: 2s
     unit_of_measurement: "gal/min"
@@ -928,7 +918,11 @@ sensor:
   - platform: pulse_counter
     name: "CV2 Recycle Flow"
     id: cv2_meter_gpm
-    pin: {number: GPIO11, mode: {input: true}}   # D4. No pull-up: the board sets the idle level
+    # D2. Plain interrupt counting (use_pcnt: false) so the pin mode below
+    # holds: the hardware counter (PCNT) forces its own pull-up, which
+    # through the board's LED kept the pin HIGH - no edges (bench 12-11).
+    pin: {number: GPIO5, mode: {input: true, pulldown: true}, ignore_strapping_warning: true}
+    use_pcnt: false
     count_mode: {rising_edge: INCREMENT, falling_edge: DISABLE}
     update_interval: 2s
     unit_of_measurement: "gal/min"
@@ -952,6 +946,17 @@ output:
     pin: GPIO18
 
 binary_sensor:
+  # D3/D4 (GPIO10/11) are unused (meters on D1/D2). Plain pulled-down
+  # inputs keep their LEDs dark. Internal: nothing goes to HA.
+  - platform: gpio
+    id: d3_unused
+    internal: true
+    pin: {number: GPIO10, mode: {input: true, pulldown: true}}
+  - platform: gpio
+    id: d4_unused
+    internal: true
+    pin: {number: GPIO11, mode: {input: true, pulldown: true}}
+
   - platform: template
     name: "Pump Shutdown Status"
     device_class: problem

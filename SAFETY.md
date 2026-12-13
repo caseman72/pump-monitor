@@ -455,7 +455,8 @@ transducer line (Nov); add the Shelly kW cross-check (3.25 kW recycle,
 4.45 kW on a line, ~0 off) with step 3.
 
 1. ~~Bench one FL-408 on D1 from 10V OUT: does the opto DI count?~~ Yes,
-   on D3 (12-11; pull-down forced in firmware; meters on D3/D4, not D1/D2).
+   (12-11/12; interrupt counting with a normal pull-down, no boot code;
+   meters on D1/D2, all four D inputs count).
 2. Mount both meters on the CV outlets, new CAT5, 1" tee box; firmware
    pulse counters; prove recycle at 25 % + 25 % and at 50 % on one.
 3. ~~Modes 1 and 3 (CV fallback), alert-only.~~ Built 12-11, fully live

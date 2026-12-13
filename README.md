@@ -173,7 +173,7 @@ mechanical seat is further (seat-zero, pulse 0).
 | **Auto Lines** (switch) | ON for Field A / B, OFF for Field C (above) |
 | **Pump Shutdown** (button) | unload, then open the ICE loop (below) |
 | **CV1 Position / CV2 Position** (%) | recycle valve positions (0 % = closed) |
-| **CV1 / CV2 Recycle Flow** (gal/min) | measured by the flow meters on D3/D4 (K = 7.5 Hz per L/min until calibrated against the known CV rate); measurement only |
+| **CV1 / CV2 Recycle Flow** (gal/min) | measured by the flow meters on D1/D2 (K = 7.5 Hz per L/min until calibrated against the known CV rate); measurement only |
 | CV1 / CV2 Meter Pulses (diagnostic) | raw pulse totals, for calibrating K |
 | **Recycle Status** (problem: OK / Problem) | Problem = an open CV's meter shows < 1 GPM for 30 s with the pump running. One CV: the other goes to 50 %. Both: keep running on the field line; Pump Shutdown only on a dead head (≥ 59.4 psi = 40 GPM for 5 s, retried every 2 min). Pump Status says which. Clears when the flow returns or the pump stops. ntfy: HA automation "Pump Monitor Alert" |
 | **Valve 1 / Valve 2** (valve) | move a CV by hand (slider = pulse counter / 16); floor applies |
