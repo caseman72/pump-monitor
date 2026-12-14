@@ -8,6 +8,11 @@
 #   - "Pump Running" comes from a "Bench Fake Running" switch instead of
 #     pressure (the bench has no transducer), so Pump Shutdown and the
 #     recycle proof can be exercised. Turn it off to "stop the pump".
+#   - "Bench Fake Flow CV1/CV2": the recycle proof reads 2.3 GPM on that
+#     meter while ON, 0 while OFF (the real meters still count and show).
+#   - "Bench Fake Pressure": what the mode hand-over reads (open/close a
+#     Field C line by moving it down/up 5 psi); the HA event is renamed
+#     esphome.bench_pump_monitor_lines.
 #   - "Bench Fake High Pressure": OFF = the unload worked; ON = pressure
 #     never drops (tests the 60 s abort) AND reads as a dead head. The
 #     bench has no transducer, so its reading always counts as valid.
@@ -23,24 +28,55 @@ out=testing-files/bench-pump-monitor.yaml
       -e 's#^      path: components#      path: ../components#' \
       -e 's#^    - valve_math.h$#    - ../valve_math.h#' \
       -e 's/switch\.pump_controller_unload/switch.bench_none_unload/g' \
+      -e 's/esphome\.pump_monitor_lines/esphome.bench_pump_monitor_lines/' \
+      -e 's/^  psi_now: ".*"$/  psi_now: "id(bench_fake_psi).state"/' \
       -e 's/id(pump_pressure).state >= \${deadhead_psi}/id(bench_fake_high).state/' \
       -e "s/^    lambda: 'return !isnan(id(pump_pressure).state) \&\& id(pump_pressure).state > 10.0f;'$/    lambda: 'return id(bench_fake_running).state;'/" \
       -e 's/^  unloaded: ".*"$/  unloaded: "(!id(bench_fake_high).state)"/' \
       -e 's/^  reading_ok: ".*"$/  reading_ok: "(true)"/' \
+      -e 's/float f1 = id(cv1_meter_gpm).state, f2 = id(cv2_meter_gpm).state;/float f1 = id(bench_fake_flow1).state ? 2.3f : 0.0f, f2 = id(bench_fake_flow2).state ? 2.3f : 0.0f;/' \
       pump-monitor.yaml
 } > "$out"
 grep -q "return id(bench_fake_running).state;" "$out" || { echo "pump_running lambda not replaced" >&2; exit 1; }
 grep -q 'unloaded: "(!id(bench_fake_high).state)"' "$out" || { echo "unloaded not replaced" >&2; exit 1; }
 grep -q 'hd = .* && id(bench_fake_high).state ?' "$out" || { echo "dead-head test not replaced" >&2; exit 1; }
+grep -q 'id(bench_fake_flow1).state ? 2.3f' "$out" || { echo "meter readings not replaced" >&2; exit 1; }
+grep -q 'psi_now: "id(bench_fake_psi).state"' "$out" || { echo "psi_now not replaced" >&2; exit 1; }
+grep -q 'esphome.bench_pump_monitor_lines' "$out" || { echo "lines event not renamed" >&2; exit 1; }
 ! grep -q 'pump_controller_' "$out" || { echo "real pump_controller entity left in bench copy" >&2; exit 1; }
 python3 - "$out" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
+NUM = '''  - platform: template
+    name: "Bench Fake Pressure"
+    id: bench_fake_psi
+    optimistic: true
+    min_value: 0
+    max_value: 70
+    step: 0.5
+    initial_value: 53
+    restore_value: false
+    mode: box
+    unit_of_measurement: psi
+    icon: "mdi:test-tube"
+'''
 a = '\nswitch:\n'
 assert s.count(a) == 1, 'switch: block not found once'
 s = s.replace(a, a + '''  - platform: template
     name: "Bench Fake Running"
     id: bench_fake_running
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    icon: "mdi:test-tube"
+  - platform: template
+    name: "Bench Fake Flow CV1"
+    id: bench_fake_flow1
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    icon: "mdi:test-tube"
+  - platform: template
+    name: "Bench Fake Flow CV2"
+    id: bench_fake_flow2
     optimistic: true
     restore_mode: ALWAYS_OFF
     icon: "mdi:test-tube"
@@ -51,6 +87,11 @@ s = s.replace(a, a + '''  - platform: template
     restore_mode: ALWAYS_OFF
     icon: "mdi:test-tube"
 ''')
+a = '\nnumber:\n'
+if s.count(a) == 1:
+    s = s.replace(a, a + NUM)
+else:
+    s = s.rstrip('\n') + '\n\nnumber:\n' + NUM
 open(p, 'w').write(s)
 PY
 echo "wrote $out"

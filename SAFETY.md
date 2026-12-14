@@ -60,18 +60,31 @@ fields (with flexibility: skips, Needs Attention, make-up), 3. analytics
 Pressure is the only measure of field flow. The flow meters measure
 recycle only.
 
-**Mode 1: automated line(s) running.** CVs at 25 % + 25 %.
-- Both meters show flow → normal.
-- **One meter shows no flow → open the other CV to 50 %, keep going,
-  alert.** 50 % on one valve = 4.6 GPM, the same as 25 % + 25 %
-  **[measured bucket 10-01]**.
-- **Both show no flow → keep running on the field line, alert; unload
-  and stop only on a dead head [decided 12-11]**: a valid reading ≥ 59.4
-  psi (= 40 GPM on the pump curve; a line runs ~80 GPM at ~53 psi) for
-  5 s. A failed attempt is retried every 2 min. Stopping a pump that the
+**Mode 1: automated line(s) running.** The primary CV at 50 %, the
+secondary closed **[decided 12-12]**: the meter now shows a failure, so the
+second valve no longer has to run just in case. 50 % on one valve = 4.6
+GPM, the same as 25 % + 25 % **[measured bucket 10-01]**. A strainer
+(50 mesh) sits between each CV and its meter.
+- The primary's meter shows flow → normal.
+- **The primary shows no flow for 30 s → it goes into ERROR (ntfy "CVn
+  strainer"); open the secondary to 50 %; once the secondary shows 30 s of
+  flow it becomes primary and the failed CV closes, so its strainer can be
+  cleaned [decided 12-12: open, verify, then close - never a moment
+  without proven recycle].** No swap back: the new primary runs until it
+  fails, so both CVs get used. An errored CV is never opened by the board;
+  Casey cleans the strainer and presses **CVn Reset**, which makes it the
+  secondary again **[bench-tested 12-12 with fake meter readings]**.
+- **The secondary then shows no flow too, or is still in error (never
+  reset) → both in error; keep running on the field line, alert;
+  unload and stop only on a dead head [decided 12-11]**: a valid reading
+  ≥ 57 psi for 5 s **[changed 12-12 from 59.4]**: 59.4 came from the fitted
+  curve (40 GPM), but the real dead head peaks at 58.3–58.8 **[measured
+  10-09]**, so 59.4 would never fire; every line runs ~53. A failed attempt is retried every 2 min. Stopping a pump that the
   field is still cooling would only flood the pond for nothing.
 - The dead CV is left where it is (likely still open: a dead meter or a
-  rat in the line, not a closed valve) **[decided 12-11]**.
+  clogged strainer, not a closed valve) **[decided 12-11]**. The CVs hold
+  their position without power, so recycle proven at the switch to auto
+  stays physically there unless someone closes a valve.
 - "No flow" = commanded ≥ 25 % but under ~1 GPM for 30 s **[proposed]**.
   Flow is the pulse *rate*, never the input level: a stopped rotor can
   park its magnet on the sensor and hold the DI (and its LED) on with
@@ -86,6 +99,21 @@ recycle only.
   not a trigger.
 - A rise that stays within the estimate is normal.
 
+**Mode hand-over [decided 12-12, built in PM, bench-tested; supersedes the
+pressure-triggered entry into mode 2 below]:** Casey (or an 8 am
+automation, later) flips **Auto Lines**; the pressure tells the board
+when the valve was actually moved.
+- **Going manual:** Auto Lines OFF → nothing moves. Casey opens the C hand
+  valve → 5 psi drop for 3 s → the running A/B line is asked off (HA →
+  Pump Controller) and the CVs close → mode 2. The overlap lasts seconds,
+  far below what trips the starter's heaters. Then the reflex and
+  dead-head watch guard the pump.
+- **Going auto:** Auto Lines ON → the primary opens at once (C still
+  runs, so no dead head). Casey closes the C valve → 5 psi rise for 3 s →
+  the next line is asked for → mode 1 (mode 3 until it opens).
+- The ask is not pump-critical (HA is needed for the line list anyway):
+  lost, it means two lines until the heaters trip, or recycle only.
+
 **Mode 2.5: handing back to the manual line.** From mode 3:
 - Pressure drops (someone opened a line) → close one CV, wait until
   pressure is stable, close the other → mode 2.
@@ -95,7 +123,7 @@ recycle only.
 - Purpose: someone can close the old line *before* opening the next
   (scenario 4) and nothing bad happens.
 
-**Mode 3: recycle only.** CVs at 25 % + 25 %, same meter rules as mode 1.
+**Mode 3: recycle only.** The primary at 50 %, same meter rules as mode 1.
 Safe to sit here indefinitely.
 
 ## 4. Expected pressure and the residual
@@ -168,10 +196,14 @@ Every automatic action starts alert-only and is enabled one at a time
 1. Open the CVs to 100 % and Field A lines A1-A3 (Pump Unload: 52.9 →
    25 psi in 8 s **[measured 10-09]**). The lines are the real unload:
    when both CVs are dead (the recycle-proof case) the CVs do nothing.
-   The request is a hard line **[decided 12-11, "Plan B"; HA path
-   dropped: the boards sit side by side, ~1 ft of wire]**: Pump Monitor
+   The request is a hard line **[decided 12-11, "Plan B"; HA as a
+   simultaneous second path dropped: the boards sit side by side, ~1 ft
+   of wire; HA came back 12-12 as the fallback below]**: Pump Monitor
    AO4, 10 V → pump-controller D4. Pump-controller holds A1-A3 open while
    it is on, then puts each line back as it was (capped at 5 min).
+   **Fallback [decided 12-12]:** still not under 30 psi 15 s after the hard
+   line → also pump-controller's `Unload` switch through HA (cut wire,
+   dead AO4/D4). Either request holds the lines; release drops both.
    Wait for a valid reading under 30 psi, **up to 60 s [decided 12-11]**:
    the low point is while the opened lines fill (the switching dip);
    once full, the nozzles push the pressure back up, so longer is not
@@ -446,9 +478,12 @@ something.
 ## 10. Build order [proposed]
 
 Done in v3 (bench only, not on the real board yet, 12-09): Auto Lines
-(CVs 25 % / closed), reflex (≥ 57 psi or dead transducer → 25 %), Pump
-Shutdown. Recycle proof (modes 1 and 3: one dead CV → the other to 50 %,
-both dead → Pump Shutdown) built 12-11, fully live in firmware; the
+(primary CV 50 % + secondary closed, since 12-12), reflex (≥ 57 psi or
+dead transducer → primary 50 %), Pump Shutdown. Recycle proof (modes 1
+and 3: primary dead → error, secondary opens and once proven becomes
+primary, failed one closes until CVn Reset; both dead → run on, shutdown
+only on a dead head)
+built 12-11, fully live in firmware; the
 physical stop stays off until Casey wires the relay into the pump loop.
 Still pressure-only: "running" is fooled by ice in the
 transducer line (Nov); add the Shelly kW cross-check (3.25 kW recycle,
@@ -456,9 +491,11 @@ transducer line (Nov); add the Shelly kW cross-check (3.25 kW recycle,
 
 1. ~~Bench one FL-408 on D1 from 10V OUT: does the opto DI count?~~ Yes,
    (12-11/12; interrupt counting with a normal pull-down, no boot code;
-   meters on D1/D2, all four D inputs count).
+   meters on D1/D2, all four D inputs count). Second FL-408 on D2
+   bench-tested by Casey 12-13: counts.
 2. Mount both meters on the CV outlets, new CAT5, 1" tee box; firmware
-   pulse counters; prove recycle at 25 % + 25 % and at 50 % on one.
+   pulse counters; prove recycle at 25 % + 25 % and at 50 % on one
+   (water test: after 2027-05-01).
 3. ~~Modes 1 and 3 (CV fallback), alert-only.~~ Built 12-11, fully live
    (Casey: the relay is the gate - not wired until everything is proven).
 4. ~~Wire the ICE relay; unload-then-stop sequence~~ done in v3 (REL5,

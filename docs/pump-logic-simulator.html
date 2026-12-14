@@ -96,28 +96,31 @@ footer{font-size:13px;color:var(--grey)}
   <span class="lab" style="margin-left:8px">Speed</span>
   <span id="speeds" class="bar" style="margin:0"></span>
   <button id="startPump">Start pump (by hand)</button>
+  <button id="handC">Open Field C hand valve</button>
   <button id="shutBtn" class="warn">Pump Shutdown</button>
 </div>
 
 <div class="grid">
   <div>
     <div class="sheet"><svg id="dia" viewBox="0 0 1000 430" role="img" aria-label="Live diagram: pond, pump, pressure gauge, seven field lines and the two recycle valves with flow meters"></svg></div>
-    <p class="small" style="margin-top:6px">Click a line on the diagram to turn it on or off, as HA would. Pressure follows the pump curve (psi = 61.3 − 0.001165·GPM²) with each open line as a nozzle (a line ≈ 80 GPM at 54 psi), so lines share the pump. The fill dip when lines open is drawn from the 10-09 measurement (52.9 → 25 psi in 8 s).</p>
+    <p class="small" style="margin-top:6px">Click a line on the diagram to turn it on or off, as HA would. Pressure follows the pump curve (psi = 61.3 − 0.001165·GPM²) with each open line as a nozzle (a line ≈ 80 GPM at 54 psi), so lines share the pump. Two lines at once run the pump out (≈ 150 GPM at 35 psi): the starter's overload heaters trip it after about 3 min under 45 psi (a guess, not measured). The fill dip when lines open is drawn from the 10-09 measurement (52.9 → 25 psi in 8 s).</p>
   </div>
   <div>
     <div class="panel">
       <h2>Failures</h2>
-      <label class="chk"><input type="checkbox" id="f_fs1"><span><b>Flow meter 1 dead</b> (CV1 reads 0 GPM)</span></label>
-      <label class="chk"><input type="checkbox" id="f_fs2"><span><b>Flow meter 2 dead</b> (CV2 reads 0 GPM)</span></label>
+      <label class="chk"><input type="checkbox" id="f_fs1"><span><b>Flow meter 1 dead</b> (or strainer 1 clogged): CV1 reads 0 GPM. Untick = strainer cleaned; then press CV1 Reset</span></label>
+      <label class="chk"><input type="checkbox" id="f_fs2"><span><b>Flow meter 2 dead</b> (or strainer 2 clogged): CV2 reads 0 GPM; matters once CV2 is open. Untick = cleaned; then CV2 Reset</span></label>
+      <label class="chk"><input type="checkbox" id="f_blk"><span><b>Recycle blocked</b> (inlet valve off): no water through either CV. The board sees the same 0 GPM as two dead meters</span></label>
       <label class="chk"><input type="checkbox" id="f_low"><span><b>Running line chokes</b>: field flow drops to 30 GPM (dead head)</span></label>
       <label class="chk"><input type="checkbox" id="f_wire"><span><b>Hard line cut</b> (AO4 → D4): the unload can't open lines</span></label>
+      <label class="chk"><input type="checkbox" id="f_ha"><span><b>HA down</b>: the Unload fallback can't reach Pump Controller</span></label>
       <label class="chk"><input type="checkbox" id="f_rel5"><span><b>Pump won't stop</b>: REL5 or its module channel dead</span></label>
       <label class="chk"><input type="checkbox" id="f_xdcr"><span><b>Transducer fault</b> (reading out of range)</span></label>
-      <label class="chk"><input type="checkbox" id="f_man"><span><b>Manual line open</b> (hand valve, about 100 GPM)</span></label>
     </div>
     <div class="panel">
       <h2>Home Assistant</h2>
       <dl class="ents" id="ents"></dl>
+      <div class="btns" style="margin-top:10px"><button id="autoSw" class="on">Auto Lines: ON</button> <button id="rst1">CV1 Reset</button> <button id="rst2">CV2 Reset</button></div>
     </div>
   </div>
 </div>
@@ -134,7 +137,7 @@ footer{font-size:13px;color:var(--grey)}
 <section class="band"><div class="wrap grid">
 <div>
   <h2>Recycle proof</h2>
-  <p>Runs every second while the pump runs and an auto line has the CVs open (25 % + 25 %). A meter under 1 GPM for 30 s is dead; 30 s of flow brings it back.</p>
+  <p>Runs every second while the pump runs and a CV is open. Auto Lines ON (automated A/B lines, or recycle only): the primary CV at 50 % (4.6 GPM), the secondary closed. A CV open with under 1 GPM for 30 s goes into <b>error</b>; the secondary opens, and once it shows 30 s of flow it becomes primary and the failed one closes. No swap back: an errored CV stays closed until you clean its strainer and press its Reset, and is then the secondary. Auto Lines OFF (a Field C hand valve carries the pump): both CVs closed, nothing to prove; the reflex is the guard.</p>
   <div id="proof"></div>
   <ol class="steps" id="rules"></ol>
 </div>
@@ -150,26 +153,26 @@ footer{font-size:13px;color:var(--grey)}
 </div></section>
 
 <footer class="band"><div class="wrap">
-<p>Modelled on pump-monitor.yaml and pump-controller.yaml as committed 12-12 (thresholds: no flow &lt; 1 GPM for 30 s, dead head ≥ 59.4 psi for 5 s, unload ≤ 60 s to a valid &lt; 30 psi, stop check 120 s, release 30 s after the stop, loop closed 3 s after the release, retry every 2 min, Pump Controller cap 5 min). The STOPPING, STOPPED and recycle texts are the firmware's own; the plain RUNNING / OFF wording stands in for its normal status. The relay that stops the pump is not wired yet.</p>
+<p>Modelled on pump-monitor.yaml and pump-controller.yaml as committed 12-12 (thresholds: no flow &lt; 1 GPM for 30 s, dead head ≥ 57 psi for 5 s (the real dead head peaks at 58.3–58.8), unload ≤ 60 s to a valid &lt; 30 psi with the HA fallback at 15 s, stop check 120 s, release 30 s after the stop, loop closed 3 s after the release, retry every 2 min, Pump Controller cap 5 min). The STOPPING, STOPPED and recycle texts are the firmware's own; the plain RUNNING / OFF wording stands in for its normal status. The relay that stops the pump is not wired yet.</p>
 </div></footer>
 
 <script>
 {
 const $=id=>document.getElementById(id);
 const LINES=['A1','A2','A3','A4','B1','B2','B3'];
-const F={fs1:false,fs2:false,low:false,wire:false,rel5:false,xdcr:false,man:false};
+const F={fs1:false,fs2:false,blk:false,low:false,wire:false,ha:false,rel5:false,xdcr:false};
 let S, speed=5, playing=true;
 
 function fresh(){
   S={t:0,ft:0,pump:true,psi:53.8,lines:{A1:false,A2:false,A3:false,A4:false,B1:true,B2:false,B3:false},opened:{},
-     cv:[25,25],tgt:[25,25],rel5:true,ao4:false,
-     rs:0,d1:0,d2:0,g1:0,g2:0,hd:0,lastTry:-1e9,
+     cv:[50,0],tgt:[50,0],rel5:true,ao4:false,
+     auto:true,handC:false,reflex:false,rc:0,ol:0,ho:0,hob:0,hon:0,lastAuto:'B1',
+     rs:0,act:1,err:0,d1:0,d2:0,g1:0,g2:0,hd:0,lastTry:-1e9,prevErr:0,
      stopping:false,phase:'',phaseT:0,unloadT0:0,stopFailed:false,abortT:-1,
-     d4raw:false,d4:false,d4since:0,ua:false,saved:0,uSince:0,ublk:false,
+     d4raw:false,d4:false,haU:false,haAsked:false,d4since:0,ua:false,saved:0,uSince:0,ublk:false,
      lg:{},log:[],ntfy:[],prevRec:false,prevShut:false,seqMark:{}};
   for(const k of LINES) S.opened[k]=-999;
 }
-const autoRunning=()=>LINES.some(k=>S.lines[k]);
 const readingOk=()=>!F.xdcr;
 const pumpRunning=()=>readingOk()&&S.psi>10;
 const unloaded=()=>readingOk()&&S.psi<30;
@@ -183,23 +186,30 @@ const lineGpm=k=>S.lg[k]||0;
 const heldByPc=k=>S.ua&&['A1','A2','A3'].includes(k)&&!(S.saved>>['A1','A2','A3'].indexOf(k)&1);
 const chokeLine=()=>LINES.find(k=>S.lines[k]&&!heldByPc(k));
 const lineK=k=>!S.lines[k]?0:(F.low&&k===chokeLine())?K_CHOKE:K_LINE;
-const meterGpm=i=>S.pump? Math.min(S.cv[i],50)*0.0923 : 0;
+const meterGpm=i=>S.pump&&!F.blk? Math.min(S.cv[i],50)*0.0923 : 0;
 const meterRead=i=>(i?F.fs2:F.fs1)?0:meterGpm(i);
 
+// The firmware's choke point: the primary (and the secondary while it is
+// checked) never goes under 50 % while Auto Lines is ON or the reflex holds.
+const autoOn=()=>S.auto||S.ho===1;   // still auto while manual is pending
+const floorOf=i=>(autoOn()||S.reflex)&&(S.act===i+1||S.rs===S.act)?50:0;
+function guardApply(){for(const i of [0,1])if(S.tgt[i]<floorOf(i))S.tgt[i]=floorOf(i)}
 function autoApply(){
   if(S.stopping) return;
-  const t=autoRunning()?25:0;
-  if(t===0) S.rs=0;
-  let t1=t,t2=t;
-  if(S.rs===1) t2=Math.max(t2,50);
-  if(S.rs===2) t1=Math.max(t1,50);
-  if(S.tgt[0]!==t1||S.tgt[1]!==t2) log(`Auto Lines ${t?'ON':'OFF'} - CVs to ${t1} % / ${t2} %`);
-  S.tgt=[t1,t2];
+  const t=autoOn()?50:0;
+  if(t===0&&!S.reflex) S.rs=0;
+  // The primary runs alone; the secondary is closed, opened only to be checked.
+  // Not proven (3): the secondary is left as it is.
+  const a=S.act, to=S.rs===a?t:(S.rs===3&&t)?S.tgt[2-a]:0;
+  const t1=a===1?t:to, t2=a===2?t:to;
+  const n1=Math.max(t1,floorOf(0)), n2=Math.max(t2,floorOf(1));
+  if(S.tgt[0]!==n1||S.tgt[1]!==n2) log(`Auto Lines ${S.auto?'ON':S.ho===1?'OFF (manual pending)':'OFF'} - CVs to ${n1} % / ${n2} %`);
+  S.tgt=[n1,n2];
 }
 
 function startStop(why){
   if(!pumpRunning()&&readingOk()){log('Pump Shutdown: pump is not running');return}
-  S.stopping=true;S.phase='unload';S.unloadT0=S.t;S.phaseT=S.t;
+  S.stopping=true;S.haAsked=false;S.phase='unload';S.unloadT0=S.t;S.phaseT=S.t;
   S.tgt=[100,100];S.ao4=true;
   log(`Pump Shutdown${why?' ('+why+')':''}: unloading at ${readingOk()?S.psi.toFixed(1):'NaN'} psi`,'w');
 }
@@ -208,19 +218,46 @@ function fw(){ // Pump Monitor, once per second
   // Pump Shutdown sequence
   if(S.stopping){
     if(S.phase==='unload'){
+      if(!unloaded()&&!S.haAsked&&S.t-S.unloadT0>=15){S.haAsked=true;S.haU=!F.ha;log('Pump Shutdown: still high 15 s after the hard line - asking HA for the Unload switch too','w');if(F.ha)log('HA unreachable - Unload switch not turned on','e')}
       if(unloaded()){S.phase='loop';S.phaseT=S.t;S.rel5=false;log(`Pump Shutdown: ${S.psi.toFixed(1)} psi - opening the pump loop`,'w');log('loop OPEN (REL5 released)')}
       else if(S.t-S.unloadT0>=60){
-        log(`STOP ABORTED - still ${readingOk()?S.psi.toFixed(1):'NaN'} psi after 60 s of unload (hard line to pump-controller? Field A lines open? transducer OK?) - pump left running`,'e');
-        S.stopFailed=true;S.ao4=false;S.stopping=false;S.phase='aborted';S.abortT=S.t;autoApply();
+        log(`STOP ABORTED - still ${readingOk()?S.psi.toFixed(1):'NaN'} psi after 60 s of unload (hard line and HA both failed? Field A lines open? transducer OK?) - pump left running`,'e');
+        S.stopFailed=true;S.ao4=false;S.haU=false;S.stopping=false;S.phase='aborted';S.abortT=S.t;autoApply();
       }
     }else if(S.phase==='loop'){
       if(!pumpRunning()&&readingOk()){S.phase='after';S.phaseT=S.t;S.stopFailed=false;log('Pump stopped - releasing the lines in 30 s, then the loop closes','w')}
       else if(S.t-S.phaseT>=120&&!S.stopFailed){S.stopFailed=true;log('STOP FAILED - pump still running 120 s after the loop opened - check relay / module channel','e')}
     }else if(S.phase==='after'&&S.t-S.phaseT>=30){
-      S.ao4=false;S.phase='close';S.phaseT=S.t;
+      S.ao4=false;S.haU=false;S.phase='close';S.phaseT=S.t;
     }else if(S.phase==='close'&&S.t-S.phaseT>=3){
       S.rel5=true;S.stopping=false;S.phase='done';log('Lines released - loop re-closed (restart by hand)','w');log('loop CLOSED (REL5 energized)');autoApply();
     }
+  }
+  // Mode hand-over: manual pending waits for the C valve to open (5 psi
+  // drop, 3 s); auto pending waits for it to close (5 psi rise, 3 s).
+  if(S.ho&&!S.stopping){
+    if(!pumpRunning()){log(`pump stopped - ${S.ho===1?'manual':'auto'} hand-over done without it`);S.ho=0;S.hon=0;autoApply()}
+    else if(readingOk()){
+      const p=S.psi,b=S.hob,h=S.ho;
+      if(h===1&&p>b)S.hob=p; if(h===2&&p<b)S.hob=p;
+      S.hon=(h===1?p<=b-5:p>=b+5)?S.hon+1:0;
+      if(S.hon>=3){S.hon=0;S.ho=0;
+        if(h===1){log(`Field C line OPENED (${b.toFixed(1)} -> ${p.toFixed(1)} psi) - manual: running line off, CVs closing`,'w');autoApply()}
+        else log(`Field C line CLOSED (${b.toFixed(1)} -> ${p.toFixed(1)} psi) - auto: next line asked for`,'w');
+        linesRequest(h===1?'off':'next');
+      }
+    }
+  }
+  // Reflex: independent of Auto Lines and HA. >= 57 psi for 3 s (or no
+  // valid reading for 5 s) -> primary to 50 %; clears after 60 s under
+  // 55 psi, and clearing moves nothing.
+  if(!S.reflex){
+    S.rc=(!readingOk()||S.psi>=57)?S.rc+1:0;
+    if(S.rc>=(readingOk()?3:5)){S.reflex=true;S.rc=0;
+      log(readingOk()?`REFLEX: ${S.psi.toFixed(1)} psi >= 57.0 - primary CV${S.act} to 50 %`:'REFLEX: transducer fault - primary to 50 %','w');guardApply()}
+  }else{
+    S.rc=(readingOk()&&S.psi<55)?S.rc+1:0;
+    if(S.rc>=60){S.reflex=false;S.rc=0;log(`reflex cleared at ${S.psi.toFixed(1)} psi (valves left where they are)`)}
   }
   // Recycle proof
   if(S.stopping) return;
@@ -234,44 +271,53 @@ function fw(){ // Pump Monitor, once per second
   S.d1=c1&&!f1?S.d1+1:0; S.d2=c2&&!f2?S.d2+1:0;
   S.g1=c1&&f1?S.g1+1:0;  S.g2=c2&&f2?S.g2+1:0;
   const dead1=S.d1>=30, dead2=S.d2>=30;
+  const a=S.act, o=3-a, ea=1<<(a-1), eo=1<<(o-1);
+  const deadA=a===1?dead1:dead2, deadO=a===1?dead2:dead1, gA=a===1?S.g1:S.g2, gO=a===1?S.g2:S.g1;
   if(S.rs===3){
-    if(S.g1>=30||S.g2>=30){S.rs=0;S.hd=0;log('recycle flow back - OK');autoApply();return}
-    S.hd=readingOk()&&S.psi>=59.4?S.hd+1:0;
-    if(S.hd>=5&&S.t-S.lastTry>120){S.lastTry=S.t;log(`DEAD HEAD: no recycle, ${S.psi.toFixed(1)} psi >= 59.4 - Pump Shutdown`,'e');startStop()}
+    if(gA>=30||gO>=30){if(gA<30)S.act=o;S.rs=0;S.hd=0;log(`recycle flowing again - CV${S.act} primary`);autoApply();return}
+    S.hd=readingOk()&&S.psi>=57?S.hd+1:0;
+    if(S.hd>=5&&S.t-S.lastTry>120){S.lastTry=S.t;log(`DEAD HEAD: no recycle, ${S.psi.toFixed(1)} psi >= 57.0 - Pump Shutdown`,'e');startStop()}
   }else if(S.rs===0){
-    if(dead1&&dead2){S.rs=3;log(`NO RECYCLE FLOW (CV1 ${meterRead(0).toFixed(2)}, CV2 ${meterRead(1).toFixed(2)} GPM) - running on field flow, shutdown on dead head`,'e')}
-    else if(dead1){S.rs=1;log('CV1 NO FLOW for 30 s - CV2 to 50 %','e');autoApply()}
-    else if(dead2){S.rs=2;log('CV2 NO FLOW for 30 s - CV1 to 50 %','e');autoApply()}
-  }else if(S.rs===1){
-    if(dead2){S.rs=3;log('CV2 NO FLOW too - NO RECYCLE FLOW, running on field flow, shutdown on dead head','e')}
-    else if(S.g1>=30){S.rs=0;log('CV1 flow back - OK');autoApply()}
-  }else if(S.rs===2){
-    if(dead1){S.rs=3;log('CV1 NO FLOW too - NO RECYCLE FLOW, running on field flow, shutdown on dead head','e')}
-    else if(S.g2>=30){S.rs=0;log('CV2 flow back - OK');autoApply()}
+    if(deadA){
+      S.err|=ea;
+      if(S.err&eo){S.rs=3;S.hd=0;log(`CV${a} NO FLOW and CV${o} in error - recycle not proven, running on field flow, shutdown on dead head`,'e')}
+      else{S.rs=a;log(`CV${a} NO FLOW for 30 s - CV${a} in error; opening secondary CV${o} to check it`,'e');autoApply()}
+    }
+  }else if(gO>=30){
+    S.act=o;S.rs=0;log(`CV${o} proven - now primary; closing CV${a} (clean strainer ${a}, then CV${a} Reset)`,'w');autoApply();
+  }else if(deadO){
+    S.err|=eo;S.rs=3;S.hd=0;log(`CV${o} NO FLOW too - both in error, recycle not proven, both left open; running on field flow, shutdown on dead head`,'e');
   }
 }
 
 function pc(){ // Pump Controller, once per second
-  const req=S.d4;
+  const req=S.d4||S.haU;
   if(!req) S.ublk=false;
   const A=['A1','A2','A3'];
   if(req&&!S.ua&&!S.ublk){
     S.saved=A.reduce((m,k,i)=>m|(S.lines[k]?1<<i:0),0);S.ua=true;S.uSince=S.t;
-    log(`PC: UNLOAD requested by Pump Monitor - Field A lines 1-3 open (were ${A.map((k,i)=>S.saved>>i&1).join('')})`,'w');
+    log(`PC: UNLOAD requested by Pump Monitor (${S.d4?'hard line':'HA'}) - Field A lines 1-3 open (were ${A.map((k,i)=>S.saved>>i&1).join('')})`,'w');
     A.forEach(k=>setLine(k,true,true));
   }else if(S.ua&&(!req||S.t-S.uSince>300)){
-    if(req){S.ublk=true;log('PC: UNLOAD held 300 s - capped, request ignored until it clears','e')}
+    if(req){S.ublk=true;S.haU=false;log('PC: UNLOAD held 300 s - capped, request ignored until it clears','e')}
     S.ua=false;
     A.forEach((k,i)=>{if(!(S.saved>>i&1))setLine(k,false,true)});
     log(`PC: UNLOAD released - Field A lines 1-3 back to ${A.map((k,i)=>S.saved>>i&1).join('')}`,'w');
   }
 }
 
+// PM's ask (an HA event) to whatever owns the line list. Here PC answers
+// it directly: "off" closes every automated line, "next" opens the next one
+// (the line list isn't built yet: the last automated line stands in).
+function linesRequest(req){
+  if(F.ha){log(`HA down - "${req}" request lost (lines stay as they are)`,'e');return}
+  if(req==='off'){const on=LINES.filter(k=>S.lines[k]);if(on.length)S.lastAuto=on[0];on.forEach(k=>setLine(k,false,true));log(`PC: automated lines off${on.length?' ('+on.join(', ')+')':''}`,'w')}
+  else{setLine(S.lastAuto,true,true);log(`PC: next line ${S.lastAuto} on`,'w')}
+}
 function setLine(k,on,byPc){
   if(S.lines[k]===on) return;
   S.lines[k]=on; if(on) S.opened[k]=S.t;
   if(!byPc) log(`HA: Field ${k[0]} Line ${k[1]} ${on?'ON':'OFF'}`);
-  autoApply();
 }
 
 function physics(dt){
@@ -287,13 +333,18 @@ function physics(dt){
   // pressure
   let target=0;S.lg={};
   if(S.pump){
-    const kt=LINES.reduce((a,k)=>a+lineK(k),0)+(F.man?K_MAN:0), rec=meterGpm(0)+meterGpm(1);
+    const kt=LINES.reduce((a,k)=>a+lineK(k),0)+(S.handC?K_MAN:0), rec=meterGpm(0)+meterGpm(1);
     let lo=0,hi=61.3;for(let i=0;i<30;i++){const m=(lo+hi)/2,q=kt*Math.sqrt(m)+rec;(61.3-0.001165*q*q>m)?lo=m:hi=m}
     target=lo;for(const k of LINES)S.lg[k]=Math.round(lineK(k)*Math.sqrt(lo));
     let dip=0;for(const k of LINES){if(!S.lines[k])continue;const a=S.t-S.opened[k];if(a>=0&&a<45)dip+=11*Math.min(1,a/2)*(1-a/45)}
     target=Math.max(Math.min(target,18),target-dip); // the measured dip bottomed near 25 psi, never near 0
   }
   S.psi+=(target-S.psi)*Math.min(1,dt/1.2);
+  // Starter overload heaters [GUESS, not measured]: they heat while the pump
+  // runs out past ~120 GPM (under 45 psi) and cool otherwise; 3 min of it
+  // trips the starter. A fill dip or the 60 s unload stays under that.
+  S.ol=S.pump&&S.psi<45?S.ol+dt:Math.max(0,S.ol-dt);
+  if(S.ol>=180&&S.pump){S.pump=false;S.ol=0;log(`OVERLOAD: heaters tripped - pump OFF (runout, ~${Math.round(Math.sqrt(Math.max(0,61.3-S.psi)/0.001165))} GPM). Reset the heaters, then start by hand`,'e')}
   if(Math.floor(S.t)!==Math.floor(S.t-dt)){fw();pc();alerts()}
 }
 
@@ -305,14 +356,17 @@ function statusText(){
   }
   if(!readingOk())return 'SENSOR FAULT - transducer reading out of range';
   if(!pumpRunning())return S.phase==='done'?'STOPPED by Pump Shutdown - restart by hand':'OFF';
-  const suf=['',' - CV1 NO FLOW, CV2 at 50 %',' - CV2 NO FLOW, CV1 at 50 %',' - NO RECYCLE FLOW on either CV (running on field flow; shutdown on dead head)'][S.rs];
-  return `RUNNING ${S.psi.toFixed(1)} psi`+suf;
+  const e=S.err&1?1:2;
+  const suf=S.rs===0?(S.err?` - CV${S.act} primary; CV${e} in error: clean strainer ${e}, then CV${e} Reset`:''):S.rs===3?' - NO RECYCLE FLOW on either CV (running on field flow; shutdown on dead head)':` - CV${S.rs} NO FLOW, checking secondary CV${3-S.rs} before closing CV${S.rs}`;
+  return `RUNNING ${S.psi.toFixed(1)} psi - ${S.auto?'Auto Lines':'manual lines'}`+(S.reflex?' (reflex: no field flow, primary CV held at 50 %)':'')+(S.ho===1?' - MANUAL PENDING: open the Field C line':S.ho===2?' - AUTO PENDING: close the Field C line':'')+suf;
 }
 function alerts(){
   const rec=S.rs!==0, sh=S.stopFailed;
   const push=(what,bad)=>{S.ntfy.unshift({t:S.t,title:(bad?'⚠️ ':'✅ ')+what+(bad?' problem':' OK'),msg:`${statusText()} — ${readingOk()?S.psi.toFixed(1):'unavailable'} psi`});if(S.ntfy.length>12)S.ntfy.pop()};
   if(rec!==S.prevRec){push('Recycle',rec);S.prevRec=rec}
   if(sh!==S.prevShut){push('Pump Shutdown',sh);S.prevShut=sh}
+  for(const b of [1,2])if((S.err&b)!==(S.prevErr&b))push(`CV${b} strainer`,!!(S.err&b));
+  S.prevErr=S.err;
 }
 
 // ---------- drawing ----------
@@ -323,7 +377,7 @@ function valve(x,y,open,lab,on){
 }
 function draw(){
   const P=S.pump, pipe=on=>on?'var(--water)':'var(--dry)';
-  const any=P&&(LINES.some(k=>S.lines[k])||F.man||S.cv[0]>0||S.cv[1]>0);
+  const any=P&&(LINES.some(k=>S.lines[k])||S.handC||S.cv[0]>0||S.cv[1]>0);
   let s=`<defs><linearGradient id="pond" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5aa9e6"/><stop offset="1" stop-color="#1b4f8f"/></linearGradient></defs>`;
   // pond
   s+=`<path d="M18,215 Q95,198 172,215 L172,412 L18,412 Z" fill="url(#pond)"/><text x="95" y="400" text-anchor="middle" font-size="14" font-weight="600" fill="#fff">Pond</text>`;
@@ -340,10 +394,10 @@ function draw(){
   s+=`<path d="M${gx},240 V${gy+r}" stroke="var(--ink)" stroke-width="4"/>`;
   s+=`<circle cx="${gx}" cy="${gy}" r="${r}" fill="var(--bg)" stroke="var(--ink)" stroke-width="3"/>`;
   for(let v=0;v<=100;v+=10){const[a,b]=pt(v,r-4),[c,d]=pt(v,r-(v%50?10:14));s+=`<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="var(--ink)" stroke-width="${v%50?1.5:2.5}"/>`}
-  for(const [v,c] of [[30,'var(--water)'],[59.4,'var(--red)']]){const[a,b]=pt(v,r+2),[c2,d]=pt(v,r-16);s+=`<line x1="${a}" y1="${b}" x2="${c2}" y2="${d}" stroke="${c}" stroke-width="4"/>`}
+  for(const [v,c] of [[30,'var(--water)'],[57,'var(--red)']]){const[a,b]=pt(v,r+2),[c2,d]=pt(v,r-16);s+=`<line x1="${a}" y1="${b}" x2="${c2}" y2="${d}" stroke="${c}" stroke-width="4"/>`}
   const show=readingOk()?S.psi:0,[nx,ny]=pt(show,r-8);
   s+=`<line x1="${gx}" y1="${gy}" x2="${nx}" y2="${ny}" stroke="var(--red)" stroke-width="3.5" stroke-linecap="round"/><circle cx="${gx}" cy="${gy}" r="5" fill="var(--ink)"/>`;
-  s+=`<text x="${gx}" y="${gy+30}" text-anchor="middle" font-size="18" font-weight="800" fill="currentColor">${readingOk()?S.psi.toFixed(1):'FAULT'}</text><text x="${gx}" y="${gy-62}" text-anchor="middle" font-size="13" fill="currentColor">psi · <tspan fill="var(--water)">30 stop</tspan> · <tspan fill="var(--red)">59.4 dead head</tspan></text>`;
+  s+=`<text x="${gx}" y="${gy+30}" text-anchor="middle" font-size="18" font-weight="800" fill="currentColor">${readingOk()?S.psi.toFixed(1):'FAULT'}</text><text x="${gx}" y="${gy-62}" text-anchor="middle" font-size="13" fill="currentColor">psi · <tspan fill="var(--water)">30 stop</tspan> · <tspan fill="var(--red)">57 dead head</tspan></text>`;
   // header + 7 lines
   const ys={A1:40,A2:72,A3:104,A4:136,B1:196,B2:228,B3:260};
   s+=`<path d="M540,40 V260" stroke="${pipe(any)}" stroke-width="9"/>`;
@@ -356,7 +410,7 @@ function draw(){
     s+=`<text x="652" y="${y-8}" font-size="13" font-weight="600" fill="currentColor">${k}${held?' · unload':''}</text><text x="930" y="${y-8}" text-anchor="end" font-size="13" fill="currentColor">${on?(P?g+' GPM':'no pump'):'off'}</text></g>`;
   }
   // recycle branch
-  s+=`<path d="M470,240 V385" stroke="${pipe(P&&(S.cv[0]>0||S.cv[1]>0))}" stroke-width="7"/>`;
+  s+=`<path d="M470,240 V385" stroke="${pipe(meterGpm(0)+meterGpm(1)>0)}" stroke-width="7"/>`;
   for(const i of [0,1]){
     const y=i?385:335,fl=meterGpm(i)>0,dead=i?F.fs2:F.fs1,rd=meterRead(i);
     s+=`<path d="M470,${y} H172" stroke="${pipe(fl)}" stroke-width="6" ${fl?'stroke-dasharray="12 8" stroke-dashoffset="'+(S.t*30%20)+'"':''}/>`;
@@ -366,7 +420,7 @@ function draw(){
     s+=dead?`<path d="M311,${y-9} L329,${y+9} M329,${y-9} L311,${y+9}" stroke="var(--red)" stroke-width="3"/>`:`<g transform="rotate(${fl?(S.t*600)%360:0} 320 ${y})"><path d="M320,${y-10} V${y+10} M310,${y} H330" stroke="var(--ink)" stroke-width="2.5"/></g>`;
     s+=`<text x="320" y="${y-20}" text-anchor="middle" font-size="13" font-weight="600" fill="${dead?'var(--red)':'currentColor'}">FS${i+1} ${rd.toFixed(1)} GPM</text>`;
   }
-  if(F.man) s+=`<text x="540" y="300" font-size="13" font-weight="600" fill="currentColor">+ manual line 100 GPM</text>`;
+  if(S.handC) s+=`<text x="540" y="300" font-size="13" font-weight="600" fill="currentColor">+ Field C hand valve, ${Math.round(K_MAN*Math.sqrt(Math.max(0,S.psi)))} GPM</text>`;
   $('dia').innerHTML=s;
 }
 
@@ -385,25 +439,29 @@ function drawLeds(){
 }
 function drawEnts(){
   const rec=S.rs!==0, sh=S.stopFailed;
-  const rows=[['Pump Status',statusText(),''],['Recycle Status',rec?'Problem':'OK',rec?'prob':'okc'],['Pump Shutdown Status',sh?'Problem':'OK',sh?'prob':'okc'],
+  const rows=[['Pump Status',statusText(),''],['Auto Lines',S.auto?'on':'off',''],['Recycle Status',rec?'Problem':'OK',rec?'prob':'okc'],['Pump Shutdown Status',sh?'Problem':'OK',sh?'prob':'okc'],
     ['Pump Pressure',readingOk()?S.psi.toFixed(1)+' psi':'unavailable',''],['CV1 Recycle Flow',meterRead(0).toFixed(2)+' gal/min',''],['CV2 Recycle Flow',meterRead(1).toFixed(2)+' gal/min',''],
-    ['Unload Request (hard line)',S.d4?'on':'off',S.d4?'prob':'']];
+    ['CV1 Error',S.err&1?'Problem':'OK',S.err&1?'prob':'okc'],['CV2 Error',S.err&2?'Problem':'OK',S.err&2?'prob':'okc'],
+    ['Unload Request (hard line)',S.d4?'on':'off',S.d4?'prob':''],['Pump Controller Unload (HA)',S.haU?'on':'off',S.haU?'prob':'']];
   $('ents').innerHTML=rows.map(([a,b,c])=>`<dt>${a}</dt><dd class="${c}">${b}</dd>`).join('');
 }
 function drawProof(){
   const running=pumpRunning(), cvs=S.tgt[0]>=25||S.tgt[1]>=25;
-  const bars=[['CV1 no flow',S.d1,30],['CV2 no flow',S.d2,30],['Dead head (≥ 59.4 psi)',S.hd,5]];
-  const idle=!running?'Idle: pump not running'+(F.xdcr?' (as far as the board can tell: no valid reading)':''):!cvs?'Idle: no auto line running, CVs closed':'Watching';
+  const bars=[['CV1 no flow',S.d1,30],['CV2 no flow',S.d2,30],[`Secondary CV${3-S.act} proving flow`,S.rs===1||S.rs===2?(S.act===1?S.g2:S.g1):0,30],['Dead head (≥ 57 psi)',S.hd,5],['Overload heaters: runout under 45 psi (guess)',Math.floor(S.ol),180]];
+  const idle=!running?'Idle: pump not running'+(F.xdcr?' (as far as the board can tell: no valid reading)':''):!cvs?'Idle: Auto Lines OFF (manual), CVs closed':'Watching';
   $('proof').innerHTML=`<p class="small" style="color:var(--ink);font-weight:600">${idle}</p>`+bars.map(([l,v,m])=>`<div class="pr"><span>${l}</span><span>${Math.min(v,m)} / ${m} s</span><div class="meter"><i style="width:${Math.min(100,v/m*100)}%"></i></div></div>`).join('');
-  const R=[['All meters flowing','CVs 25 % + 25 %; nothing to do.',0],['Failure 1: one meter dead','The other CV opens to 50 % (same 4.6 GPM recycle); the dead CV is left as it is. Recycle Status → Problem, ntfy.',S.rs===1||S.rs===2],
-    ['Failure 2: both meters dead, pressure OK','Keep running on the field line. Pump Status says so; ntfy. No shutdown.',S.rs===3&&S.hd===0],['Failure 3: both dead and a dead head','≥ 59.4 psi (under 40 GPM) for 5 s → Pump Shutdown. A failed attempt retries every 2 min.',S.rs===3&&S.hd>0]];
+  const R=[[`CV${S.act} primary, flowing`,`CV${S.act} at 50 %, CV${3-S.act} closed${S.err?' (in error: clean its strainer, then Reset)':' (secondary)'}.`,0],['Failure 1: primary meter or strainer','Primary → error (ntfy: CVn strainer). Secondary opens to 50 %; after 30 s of flow it is primary and the failed one closes for cleaning. No swap back.',S.rs===1||S.rs===2],
+    ['Failure 2: both meters dead, pressure OK','Secondary fails its check too (or was already in error, never reset). Keep running on the field line. Pump Status says so; ntfy. No shutdown.',S.rs===3&&S.hd===0],['Failure 3: both dead and a dead head','≥ 57 psi for 5 s → Pump Shutdown. A failed attempt retries every 2 min.',S.rs===3&&S.hd>0],
+    ['Going manual','Auto Lines OFF → nothing moves (MANUAL PENDING). You open the C hand valve → a 5 psi drop for 3 s → the running line is asked off (HA → PC) and the CVs close.',S.ho===1],
+    ['Going auto','Auto Lines ON → the primary opens at once (C still carries the pump) (AUTO PENDING). You close the C valve → a 5 psi rise for 3 s → the next line is asked for (HA → PC).',S.ho===2],
+    ['Reflex (any mode)','≥ 57 psi for 3 s (or no valid reading for 5 s) → the primary CV to 50 %, even with Auto Lines OFF: someone closed the hand valve. Clears after 60 s under 55 psi; the valve stays put until Auto Lines changes.',S.reflex]];
   R[0][2]=S.rs===0;
   $('rules').innerHTML=R.map(([b,t,on])=>`<li class="${on?'now':''}"><span><b>${b}</b><span>${t}</span></span></li>`).join('');
 }
 function drawSeq(){
   const ph=S.phase, el=x=>Math.max(0,Math.floor(S.t-x));
   const st=[
-    ['Unload','CVs → 100 %; AO4 → 10 V → Pump Controller D4 (1 s filter) → Field A lines 1–3 open.',ph==='unload'?'now':['loop','after','close','done'].includes(ph)?'done':ph==='aborted'?'done':''],
+    ['Unload','CVs → 100 %; AO4 → 10 V → Pump Controller D4 (1 s filter) → Field A lines 1–3 open. Still high at 15 s → also its Unload switch through HA.',ph==='unload'?'now':['loop','after','close','done'].includes(ph)?'done':ph==='aborted'?'done':''],
     ['Wait for the fill dip',ph==='unload'?`Valid reading under 30 psi, up to 60 s: ${el(S.unloadT0)} s so far.`:'Valid reading under 30 psi, up to 60 s. Still high → STOP ABORTED: pump left running, lines back, Shutdown Status Problem.',ph==='unload'?'now':ph==='aborted'?'bad':['loop','after','close','done'].includes(ph)?'done':''],
     ['Open the loop',ph==='loop'?`REL5 released; waiting for the pump to stop: ${el(S.phaseT)} s${S.stopFailed?' — STOP FAILED':''}.`:'REL5 released → starter drops. Still running at 120 s → STOP FAILED.',ph==='loop'?(S.stopFailed?'bad':'now'):['after','close','done'].includes(ph)?'done':''],
     ['Release the lines',ph==='after'?`Pump stopped; REL5 stays open. In ${Math.max(0,30-el(S.phaseT))} s: AO4 off → Pump Controller puts each line back as it was.`:'Pump stopped; REL5 stays open. 30 s later: AO4 off → Pump Controller puts each line back as it was.',ph==='after'?'now':['close','done'].includes(ph)?'done':''],
@@ -416,29 +474,46 @@ function drawLog(){
   $('ntfy').innerHTML=S.ntfy.length?S.ntfy.map(n=>`<div class="ntfy"><b>${n.title}</b>${n.msg} <span class="small">at ${fmt(n.t)}</span></div>`).join(''):'<p class="small">No alerts yet.</p>';
 }
 function render(){$('clock').textContent=fmt(S.t);draw();drawLeds();drawEnts();drawProof();drawSeq();drawLog();
+  $('autoSw').textContent='Auto Lines: '+(S.auto?'ON':'OFF');$('autoSw').classList.toggle('on',S.auto);
+  $('handC').textContent=(S.handC?'Close':'Open')+' Field C hand valve';$('handC').classList.toggle('on',S.handC);
   const ns=S.pump||!S.rel5;$('startPump').disabled=ns;$('startPump').style.opacity=ns?.4:1}
 
 // ---------- controls ----------
 const PRESETS=[
   ['Normal',{}],
+  ['Manual watering',{},()=>{S.auto=false;S.lines.B1=false;S.handC=true;S.cv=[0,0];S.tgt=[0,0];S.psi=49}],
   ['Failure 1: one meter',{fs1:true}],
   ['Failure 2: both meters',{fs1:true,fs2:true}],
   ['Failure 3: dead head',{fs1:true,fs2:true,low:true}],
   ['Shutdown, wire cut',{fs1:true,fs2:true,low:true,wire:true}],
+  ['Wire cut + HA down',{fs1:true,fs2:true,low:true,wire:true,ha:true}],
   ['Shutdown, pump won\'t stop',{fs1:true,fs2:true,low:true,rel5:true}]];
 $('presets').innerHTML=PRESETS.map(([n],i)=>`<button data-p="${i}">${n}</button>`).join('');
 $('presets').onclick=e=>{const b=e.target.closest('button');if(!b)return;fresh();
   for(const k in F){F[k]=!!PRESETS[b.dataset.p][1][k];$('f_'+k).checked=F[k]}
+  if(PRESETS[b.dataset.p][2])PRESETS[b.dataset.p][2]();
   [...$('presets').children].forEach(x=>x.classList.toggle('on',x===b));log('Scenario: '+PRESETS[b.dataset.p][0]);render()};
 $('speeds').innerHTML=[1,5,20].map(v=>`<button data-s="${v}" class="${v===speed?'on':''}">${v}×</button>`).join('');
 $('speeds').onclick=e=>{const b=e.target.closest('button');if(!b)return;speed=+b.dataset.s;[...$('speeds').children].forEach(x=>x.classList.toggle('on',x===b))};
 $('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'Pause':'Play';$('play').classList.toggle('on',playing)};
 $('shutBtn').onclick=()=>{if(!S.stopping)startStop('button')};
 $('startPump').onclick=()=>{if(S.pump||!S.rel5)return;S.pump=true;log('Pump started by hand'+(S.stopping?' (Pump Shutdown still finishing: lines and CVs release on schedule)':''),'w');for(const k of LINES)if(S.lines[k])S.opened[k]=S.t};
+$('autoSw').onclick=()=>{
+  const was=S.ho;S.auto=!S.auto;S.ho=0;S.hon=0;log(`HA: Auto Lines ${S.auto?'ON':'OFF'}`);
+  if(S.auto){if(was===1)log('manual cancelled - staying on Auto Lines');
+    else if(pumpRunning()){S.ho=2;S.hob=S.psi;log(`AUTO PENDING at ${S.psi.toFixed(1)} psi - close the Field C line`,'w')}}
+  else{if(was===2)log('auto cancelled - staying on manual lines');
+    else if(pumpRunning()){S.ho=1;S.hob=S.psi;log(`MANUAL PENDING at ${S.psi.toFixed(1)} psi - open the Field C line`,'w')}}
+  autoApply();render()};
+$('handC').onclick=()=>{S.handC=!S.handC;if(S.handC)S.opened.C=S.t;log(`Field C hand valve ${S.handC?'OPENED':'CLOSED'} (by hand)`,'w');render()};
+for(const b of [1,2]) $('rst'+b).onclick=()=>{
+  if(S.err&b)log(`CV${b} Reset - CV${b} out of error`,'w');S.err&=~b;
+  if(S.rs===3&&S.act!==b){S.rs=S.act;log(`CV${b} Reset while recycle not proven - opening CV${b} to check it`,'w');autoApply()}
+  render()};
 for(const k in F) $('f_'+k).onchange=e=>{F[k]=e.target.checked;log(`${e.target.closest('label').querySelector('b').textContent}: ${F[k]?'on':'off'}`);render()};
 $('dia').addEventListener('click',e=>{const g=e.target.closest('[data-line]');if(!g)return;const k=g.dataset.line;setLine(k,!S.lines[k]);render()});
 
-fresh();log('Pump running, Field B Line 1 on, CVs at 25 % + 25 %');
+fresh();log('Pump running, Field B Line 1 on, CV1 primary at 50 %, CV2 closed (secondary)');
 $('presets').children[0].classList.add('on');
 render();
 setInterval(()=>{if(!playing)return;const steps=Math.round(speed);for(let i=0;i<steps;i++)physics(0.1);render()},100);

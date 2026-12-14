@@ -72,28 +72,52 @@ substitutions:
   meter_hz_per_lpm: "7.5"
   # Recycle proof (SAFETY.md section 3): a CV commanded >= 25 % whose meter
   # reads under noflow_gpm for noflow_s seconds (pump running) is "dead".
-  # One dead -> the other CV to one_cv_pulse (50 % = 4.6 GPM, the same as
-  # 25 % + 25 %); the dead one stays where it is (likely still open: a dead
-  # meter or a blocked line, not a closed valve). Both dead -> keep running
-  # on the field line; Pump Shutdown only on a DEAD HEAD (Casey 12-11): a
-  # valid reading >= deadhead_psi for deadhead_s. 59.4 psi = 40 GPM on the
-  # pump curve (one A/B line ~80 GPM ~53 psi; recycle only ~58.8; shutoff
-  # ~61.3). A failed shutdown is retried after deadhead_retry_s.
+  # ONE CV runs (Casey 12-12): the active CV at one_cv_pulse (50 % = 4.6
+  # GPM, the same as the old 25 % + 25 %), the other closed as the clean
+  # standby. Active dead -> it goes into ERROR; open the standby to 50 %;
+  # once IT proves flow it becomes the active CV and the failed one CLOSES
+  # (Casey 12-12: clean the strainer, then press CVn Reset) - never a
+  # moment without proven recycle. Standby already in error, or it fails
+  # its check too -> recycle not proven: keep running on the field line; Pump Shutdown only
+  # on a DEAD HEAD (Casey 12-11): a valid reading >= deadhead_psi for
+  # deadhead_s. 57 psi, not the curve's 59.4 (= 40 GPM): the real dead head
+  # peaked at 58.3-58.8 (10-09) - the fit overshoots near shutoff - and
+  # every line runs ~53. A failed shutdown is retried after deadhead_retry_s.
   noflow_gpm: "1.0"
   noflow_s: "30"
   one_cv_pulse: "8"
-  deadhead_psi: "59.4"
+  deadhead_psi: "57.0"
   deadhead_s: "5"
   deadhead_retry_s: "120"
 
-  # AUTO LINES: both recycle valves sit at pulse 4 = 25 % = 2.3 GPM each
-  # (bucket test 2026-10-01) while Auto Lines is ON, and that is also the
-  # floor while ON or while the reflex is active. One valve alone is still
-  # above the pump's thermal minimum.
+  # AUTO LINES: the active CV sits at one_cv_pulse (50 % = 4.6 GPM, bucket
+  # test 2026-10-01) while Auto Lines is ON or the reflex is active; the
+  # standby too while a failure is being handled. guard_pulse (25 %) is the least opening that counts as
+  # "commanded" for the recycle proof.
   guard_pulse: "4"
-  # The floor in force right now. Used at the ONE choke point (the pulse
-  # scripts), so nothing can command a valve below it.
-  guard_floor: "((id(auto_lines).state || id(reflex_active)) ? ${guard_pulse} : 0)"
+  # The floor in force right now, per valve. Used at the ONE choke point
+  # (the pulse scripts), so nothing can command a valve below it.
+  # MODE HAND-OVER (Casey 12-12). Auto Lines OFF with the pump running =
+  # MANUAL PENDING: nothing moves until the Field C hand valve opens
+  # (pressure handoff_psi under where it was, handoff_s s) - then the
+  # running auto line is asked off and the CVs close. Auto Lines ON =
+  # the primary opens at once (C still carries the pump, so there is
+  # never a dead head) and AUTO PENDING waits for the C valve to close
+  # (pressure handoff_psi over where it was) - then the next line is
+  # asked for. The ask is an HA event (esphome.pump_monitor_lines,
+  # request: off / next) for whatever owns the line list; not
+  # pump-critical (HA down = two lines overlap until the starter's
+  # heaters trip, or the pump sits on recycle).
+  handoff_psi: "5.0"
+  handoff_s: "3"
+  psi_now: "id(pump_pressure).state"
+  lines_event: "esphome.pump_monitor_lines"
+  # Auto Lines in effect: the switch, or still auto while manual is pending.
+  auto_on: "(id(auto_lines).state || id(handoff) == 1)"
+
+  # The active CV, plus the standby while it is being checked.
+  guard_floor1: "(((${auto_on} || id(reflex_active)) && (id(active_cv) == 1 || id(recycle_state) == id(active_cv))) ? ${one_cv_pulse} : 0)"
+  guard_floor2: "(((${auto_on} || id(reflex_active)) && (id(active_cv) == 2 || id(recycle_state) == id(active_cv))) ? ${one_cv_pulse} : 0)"
 
   # REFLEX: pressure at or above this for 3 s = no field flow -> valves to
   # the floor, Auto Lines ON or not. Every Field A line runs 52.8-53.3 psi;
@@ -114,9 +138,14 @@ substitutions:
   unloaded: "(${reading_ok} && id(pump_pressure).state < ${stop_psi})"
   unload_max_s: "60"
   # The unload request is a HARD LINE (Casey 12-11, "Plan B"): AO4 (GPIO21,
-  # 0/10 V) into pump-controller D4, ~1 ft inside the PLC box. No HA in the
-  # path. Pump-controller owns the lines: while D4 is on it holds Field A
-  # lines 1-3 open, then puts them back as they were.
+  # 0/10 V) into pump-controller D4, ~1 ft inside the PLC box.
+  # Pump-controller owns the lines: while D4 (or its Unload switch) is on it
+  # holds Field A lines 1-3 open, then puts them back as they were.
+  # FALLBACK via HA (Casey 12-12): no valid reading under stop_psi after
+  # unload_ha_after_s (the fill dip takes ~8 s) -> also turn on its Unload
+  # switch through HA. Released together with the hard line.
+  unload_ha_after_s: "15"
+  unload_switch: "switch.pump_controller_unload"
 
   # ICE relay polarity. "true": pump loop runs through the module's NO
   # contact, relay ENERGIZED = loop closed (every ESP reboot drops the loop
@@ -166,11 +195,18 @@ esphome:
           id(cv1_pct).publish_state(id(v1_pulse) * 100.0f / VM_PULSE_MAX);
           id(cv2_pct).publish_state(id(v2_pulse) * 100.0f / VM_PULSE_MAX);
       - script.execute: ice_apply
-      # From here on the Auto Lines switch acts. If it restored ON the
-      # valves are brought up to the floor (no move if already there); OFF
-      # leaves them where they are.
+      # From here on the Auto Lines switch acts. Restored ON: the Auto Lines
+      # targets apply (CV1 50 %, CV2 the closed standby - so an old 25 %
+      # on CV2 doesn't count as a running CV). OFF: the valves stay where
+      # they are (only raised to a floor, never closed).
       - lambda: 'id(boot_done) = true;'
-      - script.execute: guard_apply
+      - if:
+          condition:
+            lambda: 'return id(auto_lines).state;'
+          then:
+            - script.execute: auto_apply
+          else:
+            - script.execute: guard_apply
 
 esp32:
   board: esp32-c6-devkitc-1
@@ -278,6 +314,31 @@ globals:
   - id: recycle_state
     type: int
     restore_value: no
+    initial_value: '0'
+  # Mode hand-over in progress: 0 none, 1 manual pending (waiting for the
+  # C valve to open), 2 auto pending (waiting for it to close). Not
+  # restored: a reboot mid-way just applies the switch.
+  - id: handoff
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: handoff_base
+    type: float
+    restore_value: no
+    initial_value: '0'
+  # The PRIMARY CV (1 or 2); the other is the closed secondary. Swapped
+  # only when the primary fails and the secondary has proven flow - never
+  # back (Casey 12-12).
+  - id: active_cv
+    type: int
+    restore_value: yes
+    initial_value: '1'
+  # CVs in ERROR (bit 0 = CV1, bit 1 = CV2): it failed to show flow. An
+  # errored CV is never opened by the board (its strainer may be off for
+  # cleaning) and is not a standby; only Casey's CVn Reset clears it.
+  - id: cv_error
+    type: int
+    restore_value: yes
     initial_value: '0'
   # REFLEX state. reflex_active: pressure (or a dead transducer) says the
   # pump has no field flow, so the floor is forced even with Auto Lines OFF.
@@ -426,9 +487,10 @@ switch:
 
   # ---- AUTO LINES (was Guard) ----
   # ON  = automated lines (Field A, Field B: solenoids that can close by
-  #       themselves): both CVs go to 25 % and are held there (the floor).
-  # OFF = manual lines (Field C): both CVs close. The reflex still opens
-  #       them to 25 % if pressure says there is no field flow.
+  #       themselves): the primary CV goes to 50 % and is held there.
+  # OFF = manual lines (Field C): both CVs close - once the C line is seen
+  #       opening (MANUAL PENDING, see handoff_psi). The reflex still
+  #       opens the primary if pressure says there is no field flow.
   # Remembered across reboots; defaults ON (the safe side).
   - platform: template
     name: "Auto Lines"
@@ -443,12 +505,31 @@ switch:
           condition:
             lambda: 'return id(boot_done);'
           then:
+            - lambda: |-
+                // From manual with the pump on a C line: wait for it to close.
+                bool from_manual = id(handoff) != 1;
+                id(handoff) = 0;
+                if (from_manual && id(pump_running).state && ${reading_ok}) {
+                  id(handoff) = 2; id(handoff_base) = ${psi_now};
+                  ESP_LOGW("mode", "AUTO PENDING at %.1f psi - close the Field C line; the next line is asked for once it closes", id(handoff_base));
+                } else if (!from_manual) {
+                  ESP_LOGI("mode", "manual cancelled - staying on Auto Lines");
+                }
             - script.execute: auto_apply
     on_turn_off:
       - if:
           condition:
             lambda: 'return id(boot_done);'
           then:
+            - lambda: |-
+                bool from_auto = id(handoff) != 2;
+                id(handoff) = 0;
+                if (from_auto && id(pump_running).state && ${reading_ok}) {
+                  id(handoff) = 1; id(handoff_base) = ${psi_now};
+                  ESP_LOGW("mode", "MANUAL PENDING at %.1f psi - open the Field C line; the running line goes off and the CVs close once it opens", id(handoff_base));
+                } else if (!from_auto) {
+                  ESP_LOGI("mode", "auto cancelled - staying on manual lines");
+                }
             - script.execute: auto_apply
 
 # Valve entities: the manual way to move a CV (Casey 2026-12-08: "it may be
@@ -524,6 +605,36 @@ button:
     on_press:
       - script.execute: pump_stop
 
+  # Clears a CV's ERROR after its strainer is cleaned (Casey 12-12). It
+  # only makes the CV a usable secondary again: the primary stays primary
+  # until it fails - no swap back.
+  - platform: template
+    name: "CV1 Reset"
+    icon: "mdi:filter-check"
+    on_press:
+      - lambda: |-
+          if (id(cv_error) & 1) ESP_LOGW("recycle", "CV1 Reset - CV1 out of error");
+          id(cv_error) &= ~1;
+          // Recycle not proven and CV1 is the closed secondary: check it now.
+          if (id(recycle_state) == 3 && id(active_cv) != 1) {
+            ESP_LOGW("recycle", "CV1 Reset while recycle not proven - opening CV1 to check it");
+            id(recycle_state) = id(active_cv);
+            id(auto_apply).execute();
+          }
+  - platform: template
+    name: "CV2 Reset"
+    icon: "mdi:filter-check"
+    on_press:
+      - lambda: |-
+          if (id(cv_error) & 2) ESP_LOGW("recycle", "CV2 Reset - CV2 out of error");
+          id(cv_error) &= ~2;
+          // Recycle not proven and CV2 is the closed secondary: check it now.
+          if (id(recycle_state) == 3 && id(active_cv) != 2) {
+            ESP_LOGW("recycle", "CV2 Reset while recycle not proven - opening CV2 to check it");
+            id(recycle_state) = id(active_cv);
+            id(auto_apply).execute();
+          }
+
   - platform: restart
     name: "Restart"
     icon: "mdi:restart"
@@ -546,7 +657,7 @@ script:
       - delay: 20ms
       # GUARD choke point: no target below the floor in force.
       - lambda: |-
-          int f = ${guard_floor};
+          int f = ${guard_floor1};
           if (id(v1_pulse_target) < f) {
             ESP_LOGI("guard", "CV1 target %d held at floor %d", id(v1_pulse_target), f);
             id(v1_pulse_target) = f;
@@ -593,7 +704,7 @@ script:
       - delay: 20ms
       # GUARD choke point: no target below the floor in force.
       - lambda: |-
-          int f = ${guard_floor};
+          int f = ${guard_floor2};
           if (id(v2_pulse_target) < f) {
             ESP_LOGI("guard", "CV2 target %d held at floor %d", id(v2_pulse_target), f);
             id(v2_pulse_target) = f;
@@ -646,19 +757,33 @@ script:
   # AUTO LINES: put both CVs where the switch says - 25 % when ON, closed
   # when OFF (the floor still holds them at 25 % while the reflex is
   # active). Not while a Pump Shutdown is unloading.
+  # The mode hand-over's ask to whatever owns the line list (HA event).
+  - id: lines_request
+    parameters:
+      req: string
+    then:
+      - homeassistant.event:
+          event: ${lines_event}
+          data:
+            request: !lambda 'return req;'
+
   - id: auto_apply
     mode: restart
     then:
       - lambda: |-
           if (id(stopping)) return;
-          int t = id(auto_lines).state ? ${guard_pulse} : 0;
+          int t = ${auto_on} ? ${one_cv_pulse} : 0;
           // Closing for manual lines: nothing left to prove.
           if (t == 0 && !id(reflex_active)) id(recycle_state) = 0;
-          // One CV dead: the other carries the recycle alone at 50 %.
-          int t1 = t, t2 = t;
-          if (id(recycle_state) == 1) t2 = std::max(t2, ${one_cv_pulse});
-          if (id(recycle_state) == 2) t1 = std::max(t1, ${one_cv_pulse});
-          ESP_LOGI("auto", "Auto Lines %s - CVs to pulse %d / %d", id(auto_lines).state ? "ON" : "OFF", t1, t2);
+          // The active CV runs alone at 50 %; the other is the closed
+          // standby, opened only while it is being checked. Not proven
+          // (3): the other is left as it is - open if it was being
+          // checked, closed if it was in error.
+          int a = id(active_cv), rs = id(recycle_state);
+          int to = (rs == a) ? t : (rs == 3 && t) ? (a == 1 ? id(v2_pulse_target) : id(v1_pulse_target)) : 0;
+          int t1 = (a == 1) ? t : to;
+          int t2 = (a == 2) ? t : to;
+          ESP_LOGI("auto", "Auto Lines %s - CVs to pulse %d / %d", id(auto_lines).state ? "ON" : (id(handoff) == 1 ? "OFF (manual pending)" : "OFF"), t1, t2);
           id(v1_pulse_target) = t1; id(v1_pulse_go).execute();
           id(v2_pulse_target) = t2; id(v2_pulse_go).execute();
 
@@ -703,18 +828,38 @@ script:
             - wait_until:
                 condition:
                   lambda: 'return ${unloaded};'
-                timeout: ${unload_max_s}s
+                timeout: ${unload_ha_after_s}s
+            - if:
+                condition:
+                  lambda: 'return !${unloaded};'
+                then:
+                  - logger.log:
+                      level: WARN
+                      tag: stop
+                      format: "Pump Shutdown: still high ${unload_ha_after_s} s after the hard line - asking HA for the Unload switch too"
+                  - homeassistant.action:
+                      action: switch.turn_on
+                      data:
+                        entity_id: ${unload_switch}
+                  - wait_until:
+                      condition:
+                        lambda: 'return ${unloaded};'
+                      timeout: !lambda 'return (${unload_max_s} - ${unload_ha_after_s}) * 1000;'
             - if:
                 condition:
                   lambda: 'return !${unloaded};'
                 then:
                   - lambda: |-
                       char buf[160];
-                      snprintf(buf, sizeof(buf), "STOP ABORTED - still %.1f psi after %d s of unload (hard line to pump-controller? Field A lines open? transducer OK?) - pump left running", id(pump_pressure).state, ${unload_max_s});
+                      snprintf(buf, sizeof(buf), "STOP ABORTED - still %.1f psi after %d s of unload (hard line and HA both failed? Field A lines open? transducer OK?) - pump left running", id(pump_pressure).state, ${unload_max_s});
                       ESP_LOGE("stop", "%s", buf);
                       id(stop_failed) = true;
                       id(pump_status).publish_state(buf);
                   - output.turn_off: unload_hardline
+                  - homeassistant.action:
+                      action: switch.turn_off
+                      data:
+                        entity_id: ${unload_switch}
                   - lambda: 'id(stopping) = false;'
                   - script.execute: auto_apply
                 else:
@@ -745,6 +890,10 @@ script:
                       id(pump_status).publish_state("STOPPED by Pump Shutdown - releasing lines, loop open");
                   - delay: 30s
                   - output.turn_off: unload_hardline
+                  - homeassistant.action:
+                      action: switch.turn_off
+                      data:
+                        entity_id: ${unload_switch}
                   # pump-controller drops the lines 1-2 s after AO4 (1 s filter
                   # + its 1 s check); close the loop only after that.
                   - delay: 3s
@@ -762,9 +911,9 @@ script:
     mode: restart
     then:
       - lambda: |-
-          int f = ${guard_floor};
-          if (id(v1_pulse_target) < f) { id(v1_pulse_target) = f; id(v1_pulse_go).execute(); }
-          if (id(v2_pulse_target) < f) { id(v2_pulse_target) = f; id(v2_pulse_go).execute(); }
+          int f1 = ${guard_floor1}, f2 = ${guard_floor2};
+          if (id(v1_pulse_target) < f1) { id(v1_pulse_target) = f1; id(v1_pulse_go).execute(); }
+          if (id(v2_pulse_target) < f2) { id(v2_pulse_target) = f2; id(v2_pulse_go).execute(); }
 
   # Dead-man: drops the valve relays 20 s after the last turn-on no matter
   # what (covers a lost HA/Wi-Fi connection mid-move). Harmless no-op if
@@ -980,6 +1129,19 @@ binary_sensor:
     icon: "mdi:water-sync"
     lambda: 'return id(recycle_state) != 0;'
 
+  # A CV that failed to show flow: closed (once the other is proven) and
+  # never opened again by the board until CVn Reset. Clean its strainer.
+  - platform: template
+    name: "CV1 Error"
+    device_class: problem
+    icon: "mdi:filter-remove"
+    lambda: 'return (id(cv_error) & 1) != 0;'
+  - platform: template
+    name: "CV2 Error"
+    device_class: problem
+    icon: "mdi:filter-remove"
+    lambda: 'return (id(cv_error) & 2) != 0;'
+
   # The real feedback for the pump: pressure. No pressure = no pump.
   # (> 10 psi with 5 s hysteresis.)
   - platform: template
@@ -1028,19 +1190,29 @@ interval:
           if (!sensor_ok) { set_status("SENSOR FAULT - transducer reading out of range"); return; }
           std::string st = !running ? "Stopped"
                          : (id(auto_lines).state ? "Running - Auto Lines" : "Running - manual lines");
-          if (id(reflex_active)) st += " (reflex: no field flow, CVs held at 25 %)";
+          if (id(reflex_active)) st += " (reflex: no field flow, primary CV held at 50 %)";
+          if (id(handoff) == 1) st += " - MANUAL PENDING: open the Field C line";
+          else if (id(handoff) == 2) st += " - AUTO PENDING: close the Field C line";
           int rs = id(recycle_state);
-          if (rs == 1) st += " - CV1 NO FLOW, CV2 at 50 %";
-          else if (rs == 2) st += " - CV2 NO FLOW, CV1 at 50 %";
-          else if (rs == 3) st += " - NO RECYCLE FLOW on either CV (running on field flow; shutdown on dead head)";
+          char b[96];
+          if (rs == 1 || rs == 2) {
+            snprintf(b, sizeof(b), " - CV%d NO FLOW, checking secondary CV%d before closing CV%d", rs, 3 - rs, rs);
+            st += b;
+          } else if (rs == 0 && id(cv_error) != 0) {
+            int e = (id(cv_error) & 1) ? 1 : 2;
+            snprintf(b, sizeof(b), " - CV%d primary; CV%d in error: clean strainer %d, then CV%d Reset", id(active_cv), e, e, e);
+            st += b;
+          } else if (rs == 3) st += " - NO RECYCLE FLOW on either CV (running on field flow; shutdown on dead head)";
           set_status(st);
 
   # RECYCLE PROOF, once a second (SAFETY.md section 3, modes 1 and 3).
   # Flow is the meters' pulse RATE (a parked rotor can hold the input on).
   # Only while the pump runs, outside a Pump Shutdown, for a CV commanded
   # and sitting >= 25 %:
-  #   one dead ${noflow_s} s  -> the other CV to 50 %, Recycle Status Problem
-  #   both dead (or the 50 % one dies too) -> keep running on the field
+  #   active dead ${noflow_s} s -> open the standby, Recycle Status Problem;
+  #     standby proven ${noflow_s} s -> it becomes active, the failed one
+  #     closes (clean its strainer), OK again
+  #   standby dead too -> both left open, keep running on the field
   #     line; Pump Shutdown only on a DEAD HEAD (valid reading >=
   #     ${deadhead_psi} psi for ${deadhead_s} s), retried every
   #     ${deadhead_retry_s} s while it lasts
@@ -1068,13 +1240,18 @@ interval:
           bool cmd2 = id(v2_pulse) >= ${guard_pulse} && id(v2_pulse_target) >= ${guard_pulse};
           d1 = (cmd1 && !flow1) ? d1 + 1 : 0;
           d2 = (cmd2 && !flow2) ? d2 + 1 : 0;
-          g1 = flow1 ? g1 + 1 : 0;
-          g2 = flow2 ? g2 + 1 : 0;
+          g1 = (cmd1 && flow1) ? g1 + 1 : 0;   // proof only while commanded open
+          g2 = (cmd2 && flow2) ? g2 + 1 : 0;
           bool dead1 = d1 >= N, dead2 = d2 >= N;
           int s = id(recycle_state);
+          int a = id(active_cv), o = 3 - a;
+          bool deadO = (a == 1) ? dead2 : dead1, deadA = (a == 1) ? dead1 : dead2;
+          int gA = (a == 1) ? g1 : g2, gO = (a == 1) ? g2 : g1;
+          float fA = (a == 1) ? f1 : f2;
           if (s == 3) {
-            if (g1 >= N || g2 >= N) {
-              ESP_LOGI("recycle", "recycle flowing again (CV1 %.2f, CV2 %.2f GPM) - back to Auto Lines", f1, f2);
+            if (gA >= N || gO >= N) {
+              if (gA < N) id(active_cv) = o;   // only the standby flows: it runs now
+              ESP_LOGI("recycle", "recycle flowing again (CV1 %.2f, CV2 %.2f GPM) - CV%d runs", f1, f2, id(active_cv));
               id(recycle_state) = 0; hd = 0;
               id(auto_apply).execute();
               return;
@@ -1090,23 +1267,61 @@ interval:
             }
             return;
           }
-          if ((dead1 && dead2) || (s == 1 && dead2) || (s == 2 && dead1)) {
-            ESP_LOGE("recycle", "NO RECYCLE FLOW (CV1 %.2f, CV2 %.2f GPM) - running on field flow, shutdown on dead head", f1, f2);
-            id(recycle_state) = 3;
-            d1 = d2 = hd = 0;
-          } else if (s == 0 && dead1) {
-            ESP_LOGW("recycle", "CV1 NO FLOW (%.2f GPM) - CV2 to 50 %%", f1);
-            id(recycle_state) = 1;
-            id(auto_apply).execute();
-          } else if (s == 0 && dead2) {
-            ESP_LOGW("recycle", "CV2 NO FLOW (%.2f GPM) - CV1 to 50 %%", f2);
-            id(recycle_state) = 2;
-            id(auto_apply).execute();
-          } else if ((s == 1 && g1 >= N) || (s == 2 && g2 >= N)) {
-            ESP_LOGI("recycle", "CV%d flowing again - back to Auto Lines", s);
+          int ea = 1 << (a - 1), eo = 1 << (o - 1);
+          if (s == 0) {
+            if (deadA) {
+              id(cv_error) |= ea;
+              if (id(cv_error) & eo) {
+                ESP_LOGE("recycle", "CV%d NO FLOW (%.2f GPM) and CV%d in error - recycle not proven, running on field flow, shutdown on dead head", a, fA, o);
+                id(recycle_state) = 3; hd = 0;
+              } else {
+                // Open the standby FIRST; the failed CV closes only once
+                // the standby has proven flow (Casey 12-12).
+                ESP_LOGW("recycle", "CV%d NO FLOW (%.2f GPM) - CV%d in error; opening secondary CV%d to check it", a, fA, a, o);
+                id(recycle_state) = a;
+                id(auto_apply).execute();
+              }
+            }
+          } else if (gO >= N) {
+            ESP_LOGW("recycle", "CV%d proven - now primary; closing CV%d (clean strainer %d, then CV%d Reset)", o, a, a, a);
+            id(active_cv) = o;
             id(recycle_state) = 0;
             id(auto_apply).execute();
+          } else if (deadO) {
+            id(cv_error) |= eo;
+            ESP_LOGE("recycle", "CV%d NO FLOW too (CV1 %.2f, CV2 %.2f GPM) - both in error, recycle not proven, both left open; running on field flow, shutdown on dead head", o, f1, f2);
+            id(recycle_state) = 3; hd = 0;
           }
+  # MODE HAND-OVER, once a second (see handoff_psi). The baseline follows
+  # the pressure the "wrong" way (up while waiting for a drop, down while
+  # waiting for a rise), so a dip or spike at the flip doesn't count.
+  - interval: 1s
+    then:
+      - lambda: |-
+          static int n = 0;
+          int h = id(handoff);
+          if (h == 0 || !id(boot_done) || id(stopping)) { n = 0; return; }
+          if (!id(pump_running).state) {
+            ESP_LOGI("mode", "pump stopped - %s hand-over done without it", h == 1 ? "manual" : "auto");
+            id(handoff) = 0; n = 0;
+            id(auto_apply).execute();
+            return;
+          }
+          if (!${reading_ok}) { n = 0; return; }
+          float p = ${psi_now}, b = id(handoff_base);
+          bool hit;
+          if (h == 1) { if (p > b) id(handoff_base) = p; hit = p <= b - ${handoff_psi}; }
+          else        { if (p < b) id(handoff_base) = p; hit = p >= b + ${handoff_psi}; }
+          n = hit ? n + 1 : 0;
+          if (n < ${handoff_s}) return;
+          n = 0; id(handoff) = 0;
+          if (h == 1) {
+            ESP_LOGW("mode", "Field C line OPENED (%.1f -> %.1f psi) - manual: running line off, CVs closing", b, p);
+            id(auto_apply).execute();
+          } else {
+            ESP_LOGW("mode", "Field C line CLOSED (%.1f -> %.1f psi) - auto: next line asked for", b, p);
+          }
+          id(lines_request).execute(std::string(h == 1 ? "off" : "next"));
 
   # REFLEX, once a second. Independent of the Auto Lines switch, of HA
   # and of every other node: this board's transducer and this board's

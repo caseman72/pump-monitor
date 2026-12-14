@@ -7,10 +7,10 @@ pressure transducer.
 
 The two valves are the pump's **recycle valves** (CV1, CV2): ½" PEX back
 to the pond. **v3 (2026-12-08)**: one switch, **Auto Lines**, says what is
-running — ON for the automated Field A / Field B lines (both CVs at 25 %,
-~2.3 GPM each), OFF for the manual Field C lines (both CVs closed). A
-pressure **reflex** forces 25 % if the pump loses its field flow either
-way. **Pump Shutdown** unloads the pump and then opens the ICE relay. The valve
+running — ON for the automated Field A / Field B lines (the primary CV
+at 50 %, 4.6 GPM; the secondary closed, since 12-12), OFF for the manual Field
+C lines (both CVs closed). A pressure **reflex** forces the primary CV to 50 % if the
+pump loses its field flow either way. **Pump Shutdown** unloads the pump and then opens the ICE relay. The valve
 calibration, pulse controls and raw relays are board-only; HA sees the
 CV %, pressure, flow and pump state. Design, status and history are in
 [`PLAN.md`](PLAN.md); the v3 safety design (flow meters, modes, leak
@@ -64,10 +64,10 @@ absorbs the overrun) and reset the counter — that is how dead-reckoning
 drift is cleared. Counter and position survive reboots (the ball doesn't
 move when the ESP restarts).
 
-Since v3 the **Auto Lines** switch (25 % / closed), the **reflex** (25 %)
+Since v3 the **Auto Lines** switch (CV1 50 % / closed), the **reflex** (CV1 50 %)
 and **Pump Shutdown** (full open) move the valves; **Valve 1 / Valve 2** (HA
 valve entities, position slider) are kept for moving one by hand (the
-floor still applies: with Auto Lines ON a close stops at 25 %). HA shows each as **CV1 Position / CV2 Position** (counter / 16,
+floor still applies: with Auto Lines ON a close of CV1 stops at 50 %). HA shows each as **CV1 Position / CV2 Position** (counter / 16,
 as %). Position 0 drives the ball onto the seat; that only happens with
 Auto Lines OFF and the reflex quiet.
 
@@ -98,11 +98,11 @@ entity until v3; it never changed.)
 
 ### Season start: re-home the valves
 
-Position is dead-reckoned and the valves sit at 25 % for months, so
+Position is dead-reckoned and the valves sit still for months, so
 nothing confirms over a winter that the balls are where the counters say.
 Before the first water: pump off, **Auto Lines OFF** (both drive onto the
-seat and reset to 0), then **Auto Lines ON** (both back to 25 %). Check the
-two jets into the pond by eye once the pump runs.
+seat and reset to 0), then **Auto Lines ON** (CV1 to 50 %). Check the jet
+into the pond by eye once the pump runs; to check CV2, open it by hand.
 
 ## Auto Lines and the reflex
 
@@ -113,20 +113,38 @@ The recycle valves are the pump's flow path when that happens. All of this
 runs on pump-monitor from its own transducer and its own valves — no HA,
 Wi-Fi or other node involved.
 
-- **Auto Lines** (switch, default ON, restored; was **Guard**). ON = both
-  valves go to and are held at **pulse 4 = 25 %** (~2.3 GPM each, 4.6 GPM
-  together; bucket test 2026-10-01). One valve alone is still above the
-  pump's thermal minimum. OFF = both valves close (a manual Field C line
+- **Auto Lines** (switch, default ON, restored; was **Guard**). ON = the
+  **primary** CV goes to and is held at **pulse 8 = 50 %** (4.6 GPM, the
+  same as the old 25 % + 25 %; bucket test 2026-10-01); the **secondary**
+  stays closed (Casey 12-12). The primary changes only when it fails and
+  the secondary proves flow; there is no swap back, so both CVs get used
+  over a season. Primary and errors survive a reboot. A boot with Auto Lines ON
+  applies these targets. OFF = both valves close (a manual Field C line
   carries the pump and cannot close by itself). The floor is applied at
   one choke point, the pulse scripts.
-- **Reflex** — the 25 % floor is forced even with Auto Lines OFF when
+  **Mode hand-over (Casey 12-12)**, with the pump running:
+  - **OFF → MANUAL PENDING:** nothing moves. Open the Field C hand valve;
+    a drop of 5 psi (`handoff_psi`) held 3 s → the running line is asked
+    off and the CVs close.
+  - **ON → AUTO PENDING:** the primary opens at once (C still carries the
+    pump, so no dead head). Close the C valve; a rise of 5 psi held 3 s →
+    the next line is asked for.
+  - The ask is an HA event, `esphome.pump_monitor_lines` with
+    `request: off` / `next`, for whatever owns the line list (not built
+    yet). Not pump-critical: with HA down, two lines overlap until the
+    starter's heaters trip, or the pump sits on recycle.
+  - Flipping back before it happens cancels it; the pump stopping ends it.
+    Pump Status shows "MANUAL PENDING: open the Field C line" / "AUTO
+    PENDING: close the Field C line". Bench-tested 12-12 with a fake
+    pressure number; the event reached HA.
+- **Reflex** — the primary CV's 50 % floor is forced even with Auto Lines OFF when
   pressure is ≥ **57 psi** (`reflex_psi`) for 3 s, or the transducer reads
   a fault (no reading, < 0.7 V or > 5.3 V) for 5 s. Starts ~20 s after
   boot. Clears after 60 s of a good reading 2 psi under the threshold;
   clearing moves nothing. Every Field A line runs 52.8–53.3 psi, idle on
   the two valves reads 58.8, and a dead head with both valves closed peaks
   at 58.3–58.8 (2026-10-09). Bench 2026-12-08: OFF with a dead transducer
-  holds both at 25 % ("target 0 held at floor 4").
+  held both at the then 25 % floor ("target 0 held at floor 4").
 - **Field Flow** (GPM) — pump-curve flow minus recycle, 0 while stopped.
 - **Recycle Flow** (GPM) — water back to the pond from the valve
   positions: 0.0923 GPM per % open per valve (measured to 50 % total
@@ -172,10 +190,12 @@ mechanical seat is further (seat-zero, pulse 0).
 |---|---|
 | **Auto Lines** (switch) | ON for Field A / B, OFF for Field C (above) |
 | **Pump Shutdown** (button) | unload, then open the ICE loop (below) |
+| **CV1 Error**, **CV2 Error** (problem) | that CV showed no flow; the board closed it (once the other proved flow) and will not open it again until its Reset. Clean that strainer. ntfy "CVn strainer problem" / "OK" |
+| **CV1 Reset**, **CV2 Reset** (button) | press after cleaning the strainer: clears the error, so the CV is a usable secondary again (the primary stays primary). If recycle is not proven at the time, the board opens it to check it right away |
 | **CV1 Position / CV2 Position** (%) | recycle valve positions (0 % = closed) |
 | **CV1 / CV2 Recycle Flow** (gal/min) | measured by the flow meters on D1/D2 (K = 7.5 Hz per L/min until calibrated against the known CV rate); measurement only |
 | CV1 / CV2 Meter Pulses (diagnostic) | raw pulse totals, for calibrating K |
-| **Recycle Status** (problem: OK / Problem) | Problem = an open CV's meter shows < 1 GPM for 30 s with the pump running. One CV: the other goes to 50 %. Both: keep running on the field line; Pump Shutdown only on a dead head (≥ 59.4 psi = 40 GPM for 5 s, retried every 2 min). Pump Status says which. Clears when the flow returns or the pump stops. ntfy: HA automation "Pump Monitor Alert" |
+| **Recycle Status** (problem: OK / Problem) | Problem = an open CV's meter shows < 1 GPM for 30 s with the pump running: the primary goes into **error** and the secondary opens to 50 %; once the secondary shows 30 s of flow it becomes primary, the failed one closes, and this is OK again. Secondary already in error (not reset) or it fails too: keep running on the field line; Pump Shutdown only on a dead head (≥ 57 psi for 5 s, retried every 2 min; a real dead head peaks at 58.3–58.8). Pump Status says which. Clears when the flow returns or the pump stops. ntfy: HA automation "Pump Monitor Alert" |
 | **Valve 1 / Valve 2** (valve) | move a CV by hand (slider = pulse counter / 16); floor applies |
 | **Pump Pressure** (psi), **Pressure Sensor Voltage** (V) | transducer |
 | **Field Flow / Recycle Flow** (GPM) | to the fields / to the pond |
@@ -200,7 +220,8 @@ thermal overloads behind it.
 - **Pump Shutdown** (PLAN.md section 15; stopping at ~60 psi blew the suction
   line off in the pond):
   1. Both CVs full open, and the **hard line** on: AO4 → pump-controller
-     D4 (10 V, ~1 ft inside the PLC box; no HA in the path).
+     D4 (10 V, ~1 ft inside the PLC box). Fallback: still not under 30 psi
+     after 15 s → also pump-controller's **Unload** switch through HA.
      Pump-controller holds Field A lines 1–3 open while it is on, then
      puts each back as it was. The lines are the real unload: with both
      CVs dead the CVs do nothing.
@@ -243,7 +264,10 @@ thermal overloads behind it.
   transducer line read up to ~101 psi with the pump off (Nov 2026); the
   old firmware took it for a running pump and latched a false TRIP FAILED.
   Cross-check against the Shelly's kW before trusting "running" in the
-  cold.
+  cold. **Fall shutdown step (Casey, Dec 2026): blow the moisture out of
+  the transducer line.** There wasn't much water in it. After Casey blew it
+  out, the Dec 6 spike was the last one: pump-off pressure has read a flat
+  ~0.6 psi through Dec 13.
 - The valve dead-man timer and Auto Lines never touch this relay.
 
 ### Pump Unload (HA script, superseded by Pump Shutdown)
