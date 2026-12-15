@@ -1,0 +1,402 @@
+# HA UI automations (automations.yaml on machone), exported 2026-12-14 for the pump-monitor dashboard.
+- id: '1797308769942'
+  alias: Irrigation Mode Hand-over
+  description: 'Owns the line list for Pump Monitor''s mode hand-over (Casey 12-12).
+    With the pump running, Pump Monitor asks by event once the Field C hand valve
+    is seen opening (request: off -> close the auto lines, mark the next C line) or
+    closing (request: next -> clear the C marker, open the next auto line). With the
+    pump stopped there is no pressure to watch, so a flip of Auto Lines does it at
+    once. Not pump-critical: HA down = two lines overlap or the pump sits on the CVs.
+    Closing always happens (also in winter mode, e.g. Auto then Manual must close
+    a line opened by Next A/B line - Casey 12-14); opening/marking the next line is
+    skipped in winter mode, so Winter Mode turning Auto Lines OFF never marks a C
+    line.'
+  triggers:
+  - trigger: event
+    event_type: esphome.pump_monitor_lines
+    event_data:
+      request: 'off'
+    id: to_manual
+  - trigger: event
+    event_type: esphome.pump_monitor_lines
+    event_data:
+      request: next
+    id: to_auto
+  - trigger: state
+    entity_id: switch.pump_monitor_auto_lines
+    from: 'on'
+    to: 'off'
+    id: switch_manual
+  - trigger: state
+    entity_id: switch.pump_monitor_auto_lines
+    from: 'off'
+    to: 'on'
+    id: switch_auto
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: or
+        conditions:
+        - condition: trigger
+          id: to_manual
+        - condition: and
+          conditions:
+          - condition: trigger
+            id: switch_manual
+          - condition: state
+            entity_id: binary_sensor.pump_monitor_pump_running
+            state: 'off'
+      sequence:
+      - action: switch.turn_off
+        target:
+          entity_id:
+          - switch.pump_controller_field_a_line_1
+          - switch.pump_controller_field_a_line_2
+          - switch.pump_controller_field_a_line_3
+          - switch.pump_controller_field_a_line_4
+          - switch.pump_controller_field_b_line_1
+          - switch.pump_controller_field_b_line_2
+          - switch.pump_controller_field_b_line_3
+      - if:
+        - condition: state
+          entity_id: input_boolean.irrigation_winter_mode
+          state: 'off'
+        then:
+        - variables:
+            c: "{{ state_attr('sensor.irrigation_status', 'next_c') }}"
+        - action: script.irrigation_start_c_line
+        - action: ntfy.publish
+          target:
+            entity_id: notify.home_casey
+          data:
+            title: "\U0001F590️ Manual: Field {{ c }}"
+            message: Auto lines closed; {{ c }} marked running. {{ states('sensor.pump_monitor_pump_pressure')
+              | float(0) | round(1) }} psi. {{ now().strftime('%-I:%M %p') }}
+    - conditions:
+      - condition: or
+        conditions:
+        - condition: trigger
+          id: to_auto
+        - condition: and
+          conditions:
+          - condition: trigger
+            id: switch_auto
+          - condition: state
+            entity_id: binary_sensor.pump_monitor_pump_running
+            state: 'off'
+      sequence:
+      - action: input_boolean.turn_off
+        target:
+          entity_id:
+          - input_boolean.field_c_line_1
+          - input_boolean.field_c_line_2
+          - input_boolean.field_c_line_3
+          - input_boolean.field_c_line_4
+      - if:
+        - condition: state
+          entity_id: input_boolean.irrigation_winter_mode
+          state: 'off'
+        then:
+        - variables:
+            a: "{{ state_attr('sensor.irrigation_status', 'next_auto') }}"
+        - action: script.irrigation_next_auto_line
+        - action: ntfy.publish
+          target:
+            entity_id: notify.home_casey
+          data:
+            title: "\U0001F916 Auto: {{ a }}"
+            message: Field C cleared; {{ a }} opening. {{ states('sensor.pump_monitor_pump_pressure')
+              | float(0) | round(1) }} psi. {{ now().strftime('%-I:%M %p') }}
+  mode: queued
+  max: 5
+- id: '1797308783321'
+  alias: Irrigation Schedule Change
+  description: 'Casey''s week (12-14): Mon-Thu = Field C by hand (Auto Lines OFF), Fri-Sun
+    = Fields A, B on solenoids (Auto Lines ON). Runs at the change time (input_datetime.irrigation_change_time,
+    12-15; was 8 AM): Monday flips to Manual (Pump Monitor waits for the C valve to
+    open), Friday flips to Auto (it waits for the C valve to close); the hand-over itself
+    is Irrigation Mode Hand-over. Tue-Thu it is a reminder to swap C lines (Irrigation
+    C Line Swap marks it). Off in winter mode.'
+  triggers:
+  - trigger: time
+    at: input_datetime.irrigation_change_time
+  conditions:
+  - condition: state
+    entity_id: input_boolean.irrigation_winter_mode
+    state: 'off'
+  actions:
+  - choose:
+    - conditions:
+      - condition: time
+        weekday:
+        - mon
+      sequence:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.pump_monitor_auto_lines
+      - action: ntfy.publish
+        target:
+          entity_id: notify.home_casey
+        data:
+          title: "\U0001F590️ Monday: Manual"
+          message: Open Field {{ state_attr('sensor.irrigation_status', 'next_c')
+            }} at the hand valve. The running auto line ({{ states('sensor.irrigation_status')
+            }}) closes and the CVs close once the pressure drops.
+    - conditions:
+      - condition: time
+        weekday:
+        - fri
+      sequence:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.pump_monitor_auto_lines
+      - action: ntfy.publish
+        target:
+          entity_id: notify.home_casey
+        data:
+          title: "\U0001F916 Friday: Auto"
+          message: Close the Field C line ({{ states('sensor.irrigation_status') }}).
+            {{ state_attr('sensor.irrigation_status', 'next_auto') }} opens once the
+            pressure rises; CV primary at 50 %.
+    - conditions:
+      - condition: time
+        weekday:
+        - tue
+        - wed
+        - thu
+      sequence:
+      - action: ntfy.publish
+        target:
+          entity_id: notify.home_casey
+        data:
+          title: "\U0001F501 Swap Field C"
+          message: Open {{ state_attr('sensor.irrigation_status', 'next_c') }}, then
+            close {{ states('sensor.irrigation_status') }}. The dip below 40 psi marks
+            it; or press 'C swapped' on the dashboard.
+  mode: single
+- id: '1797308811486'
+  alias: Irrigation Auto Line Timer
+  description: An auto line (Field A/B solenoid) has run its Run Hours (Field A Run
+    Hours / Field B Run Hours; A is capped ~4 h - 12 h flooded boxes 1 and 2, 2026-09-28)
+    -> open the next Ready auto line. Only with Auto Lines ON (not while a Manual
+    hand-over is pending) and not in winter mode. The rotation wraps, so the auto
+    days run continuously.
+  triggers:
+  - trigger: state
+    entity_id:
+    - switch.pump_controller_field_a_line_1
+    - switch.pump_controller_field_a_line_2
+    - switch.pump_controller_field_a_line_3
+    - switch.pump_controller_field_a_line_4
+    to: 'on'
+    for:
+      hours: "{{ states('input_number.field_a_run_hours') | float(4) }}"
+  - trigger: state
+    entity_id:
+    - switch.pump_controller_field_b_line_1
+    - switch.pump_controller_field_b_line_2
+    - switch.pump_controller_field_b_line_3
+    to: 'on'
+    for:
+      hours: "{{ states('input_number.field_b_run_hours') | float(4) }}"
+  conditions:
+  - condition: state
+    entity_id: input_boolean.irrigation_winter_mode
+    state: 'off'
+  - condition: state
+    entity_id: switch.pump_monitor_auto_lines
+    state: 'on'
+  actions:
+  - action: script.irrigation_next_auto_line
+  mode: queued
+  max: 3
+- id: '1797308812671'
+  alias: Irrigation Auto Line No Flow
+  description: 'An auto line has been open 3 min with the pump running and pressure
+    still >= 56 psi: the line isn''t taking water (solenoid didn''t open, broken wire,
+    closed hand valve). Every A line runs 52.8-53.3; the CV alone reads ~59. Mark
+    it Error (the rotation skips it until Reset on the dashboard), ntfy, and open
+    the next Ready line. The CVs carry the pump meanwhile - Pump Monitor''s job, not
+    this.'
+  triggers:
+  - trigger: state
+    entity_id:
+    - switch.pump_controller_field_a_line_1
+    - switch.pump_controller_field_a_line_2
+    - switch.pump_controller_field_a_line_3
+    - switch.pump_controller_field_a_line_4
+    - switch.pump_controller_field_b_line_1
+    - switch.pump_controller_field_b_line_2
+    - switch.pump_controller_field_b_line_3
+    to: 'on'
+    for:
+      minutes: 3
+  conditions:
+  - condition: state
+    entity_id: input_boolean.irrigation_winter_mode
+    state: 'off'
+  - condition: state
+    entity_id: switch.pump_monitor_auto_lines
+    state: 'on'
+  - condition: state
+    entity_id: binary_sensor.pump_monitor_pump_running
+    state: 'on'
+  - condition: numeric_state
+    entity_id: sensor.pump_monitor_pump_pressure
+    above: 56
+  actions:
+  - variables:
+      code: "{% from 'irrigation.jinja' import line_code %}{{ line_code(trigger.entity_id)
+        }}"
+      key: "{% from 'irrigation.jinja' import line_key, line_code %}{{ line_key(line_code(trigger.entity_id))
+        }}"
+  - action: input_select.select_option
+    target:
+      entity_id: input_select.{{ key }}_status
+    data:
+      option: Error
+  - action: ntfy.publish
+    target:
+      entity_id: notify.home_casey
+    data:
+      title: "⚠️ {{ code }} no flow - Error"
+      message: "{{ code }} open 3 min, still {{ states('sensor.pump_monitor_pump_pressure')
+        | float(0) | round(1) }} psi. Marked Error (skipped until Reset); opening
+        the next line."
+  - action: script.irrigation_next_auto_line
+  mode: queued
+  max: 3
+- id: '1797308813287'
+  alias: Irrigation C Line Swap
+  description: 'Manual days: Casey opens the next Field C line, then closes the old
+    one. Both open drops the pump below 40 psi (the swap signature, ~29 psi); once
+    it recovers above 48 the next C line is marked running and the pointer moves on.
+    Only with Auto Lines OFF and no auto line open (the Monday hand-over is Pump Monitor''s
+    event, not this). A pump stop also falls through 40 but never recovers, so it
+    does nothing.'
+  triggers:
+  - trigger: numeric_state
+    entity_id: sensor.pump_monitor_pump_pressure
+    below: 40
+    for:
+      seconds: 2
+  conditions:
+  - condition: state
+    entity_id: input_boolean.irrigation_winter_mode
+    state: 'off'
+  - condition: state
+    entity_id: switch.pump_monitor_auto_lines
+    state: 'off'
+  - condition: state
+    entity_id: binary_sensor.pump_monitor_pump_running
+    state: 'on'
+  - condition: state
+    entity_id:
+    - switch.pump_controller_field_a_line_1
+    - switch.pump_controller_field_a_line_2
+    - switch.pump_controller_field_a_line_3
+    - switch.pump_controller_field_a_line_4
+    - switch.pump_controller_field_b_line_1
+    - switch.pump_controller_field_b_line_2
+    - switch.pump_controller_field_b_line_3
+    state: 'off'
+  actions:
+  - wait_template: "{{ states('sensor.pump_monitor_pump_pressure') | float(0) > 48
+      }}"
+    timeout:
+      minutes: 10
+    continue_on_timeout: false
+  - variables:
+      c: "{{ state_attr('sensor.irrigation_status', 'next_c') }}"
+  - action: script.irrigation_start_c_line
+  - action: ntfy.publish
+    target:
+      entity_id: notify.home_casey
+    data:
+      title: "\U0001F501 Field {{ c }} running"
+      message: 'Swap seen ({{ states(''sensor.pump_monitor_pump_pressure'') | float(0)
+        | round(1) }} psi now). Next C: {{ state_attr(''sensor.irrigation_status'',
+        ''next_c'') }}.'
+  mode: single
+- id: '1797308813926'
+  alias: Irrigation Winter Mode
+  description: 'Winter Mode ON: first the Pump Controller''s Winter Lockout (its firmware
+    then refuses to open any Field A/B line or Pump Lawn zone - HA, dashboard, Pump
+    Monitor''s unload, lawn schedule - so the 24 VAC common can stay connected; kept
+    in its flash), then close every line and clear the C markers, Auto Lines OFF (both
+    CVs close), then - only if the pump house is above 40 F (sensor.pump_temp; motors
+    stall on ice) - CV1 and CV2 to 25 % for the winter. The schedule, timer, no-flow
+    and swap automations stand down while it is on. Winter Mode OFF: Winter Lockout
+    off (lines can open again); nothing else - spring start is the README''s season
+    start (re-home the CVs: Auto Lines OFF, then ON). Blowout needs the lawn zones:
+    turn Winter Mode off for it.'
+  triggers:
+  - trigger: state
+    entity_id: input_boolean.irrigation_winter_mode
+    from: 'off'
+    to: 'on'
+    id: winter_on
+  - trigger: state
+    entity_id: input_boolean.irrigation_winter_mode
+    from: 'on'
+    to: 'off'
+    id: winter_off
+  actions:
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: winter_on
+      sequence:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.pump_controller_winter_lockout
+      - action: switch.turn_off
+        target:
+          entity_id:
+          - switch.pump_controller_field_a_line_1
+          - switch.pump_controller_field_a_line_2
+          - switch.pump_controller_field_a_line_3
+          - switch.pump_controller_field_a_line_4
+          - switch.pump_controller_field_b_line_1
+          - switch.pump_controller_field_b_line_2
+          - switch.pump_controller_field_b_line_3
+          - switch.pump_monitor_auto_lines
+      - action: input_boolean.turn_off
+        target:
+          entity_id:
+          - input_boolean.field_c_line_1
+          - input_boolean.field_c_line_2
+          - input_boolean.field_c_line_3
+          - input_boolean.field_c_line_4
+      - if:
+        - condition: numeric_state
+          entity_id: sensor.pump_temp
+          above: 40
+        then:
+        - delay:
+            seconds: 10
+          note: Auto Lines OFF closes both CVs (~4 s each); let that finish.
+        - action: valve.set_valve_position
+          target:
+            entity_id:
+            - valve.pump_monitor_valve_1
+            - valve.pump_monitor_valve_2
+          data:
+            position: 25
+        else:
+        - action: ntfy.publish
+          target:
+            entity_id: notify.home_casey
+          data:
+            title: "❄️ Winter mode: CVs not moved"
+            message: Pump house {{ states('sensor.pump_temp') }} F (<= 40). CVs left
+              closed by Auto Lines OFF; set them to 25 % on a warm day.
+    - conditions:
+      - condition: trigger
+        id: winter_off
+      sequence:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.pump_controller_winter_lockout
+  mode: single

@@ -1,0 +1,461 @@
+# Generates the pump-monitor dashboard config (JSON) for HA storage mode.
+# ruby gen-dashboard.rb > pump-monitor-dashboard.json
+require 'json'
+
+TILE_STYLE = [
+  { 'background' => 'linear-gradient(145deg, #2a2a2a, #1a1a1a)' },
+  { 'border-radius' => '12px' },
+  { 'box-shadow' => '0 2px 8px rgba(0,0,0,0.3)' },
+  { 'color' => '#ddd' }
+]
+
+# --- line tile -------------------------------------------------------------
+LINE_JS_HEAD = <<~JS
+  const c = variables.code;
+  const st = states['sensor.irrigation_status'];
+  const a = (st && st.attributes) || {};
+  const run = (a.running || []).includes(c);
+  const winter = (states['input_boolean.irrigation_winter_mode'] || {}).state === 'on';   // no rotation in winter
+  const nxt = !winter && !run && a.next === c;
+  const pc = states['input_select.irrigation_next_c_line'];
+  const po = (pc && pc.attributes.options) || [];
+  const cur = !winter && c[0] === 'C' && !run && !nxt && po.length > 0 && po[(po.indexOf(pc.state) + po.length - 1) % po.length] === c;
+JS
+
+LINE_NAME = <<~JS
+  [[[
+    const c = variables.code, k = variables.key;
+    const g = n => states[n] ? states[n].state : '';
+    let sub;
+    if (c[0] === 'H' || c[0] === 'P') {
+      sub = parseFloat(g('input_number.' + k + '_gpm')).toFixed(1) + ' GPM';
+    } else {
+      const noz = g('input_select.' + k + '_nozzle');
+      const heads = parseFloat(g('input_number.' + k + '_heads'));
+      const short = {'5/32 Rainbird': '5/32', 'Falcon #10': '#10', 'Falcon #12': '#12'}[noz];
+      sub = short ? `${heads} × ${short}` : parseFloat(g('input_number.' + k + '_gpm')).toFixed(1) + ' GPM total';
+    }
+    return `<span style="font-size:17px;font-weight:bold;color:#eee;">${variables.label}</span>
+            <span style="color:#888;font-size:12px;margin-left:6px;">${sub}</span>`;
+  ]]]
+JS
+
+LINE_CHIP = <<~JS
+  [[[
+    #{LINE_JS_HEAD}
+    const k = variables.key;
+    let s;
+    if (c[0] === 'H' || c[0] === 'P') {
+      const en = states[variables.status];
+      // No stored status for lawn zones: Enabled off (hard) wins, then the lawn's
+      // skip count (watering days; Reset Skip counts it down), else Ready.
+      const sk = parseInt((states[variables.skip] || {}).state) || 0;
+      s = en && en.state === 'off' ? 'Off' : sk > 0 ? 'Skip' : 'Ready';
+    } else {
+      s = states[variables.status] ? states[variables.status].state : 'Ready';
+    }
+    const col = {Ready: '#4CAF50', Skip: '#9E9E9E', Off: '#9E9E9E', Error: '#F44336'}[s] || '#999';
+    const tag = run ? `<span style="background:#2196F3;color:#fff;display:inline-block;line-height:14px;border-radius:8px;padding:2px 8px;font-size:11px;font-weight:bold;margin-right:4px;">RUNNING</span>`
+              : nxt ? `<span style="background:#FF9800;color:#000;display:inline-block;line-height:14px;border-radius:8px;padding:2px 8px;font-size:11px;font-weight:bold;margin-right:4px;">NEXT</span>`
+              : cur ? `<span style="border:1px solid #2196F3;color:#2196F3;display:inline-block;line-height:14px;border-radius:8px;padding:1px 8px;font-size:11px;font-weight:bold;margin-right:4px;">CURRENT</span>` : '';
+    return `${tag}<span style="border:1px solid ${col};color:${col};display:inline-block;line-height:14px;border-radius:8px;padding:1px 8px;font-size:11px;">${s === 'Error' ? 'ERROR' : s}</span>`;
+  ]]]
+JS
+
+LINE_INFO = <<~JS
+  [[[
+    #{LINE_JS_HEAD}
+    const log = states['sensor.irrigation_line_log'];
+    const L = ((log && log.attributes.lines) || {})[c] || {};
+    const cfg = (a.gpm || {})[c];
+    const fmtH = h => h >= 1 ? `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}m` : `${Math.round(h * 60)}m`;
+    const fmtG = g => g >= 100000 ? (g / 1000).toFixed(0) + 'k' : g >= 1000 ? (g / 1000).toFixed(1) + 'k' : Math.round(g).toString();
+    const lab = t => `<div style="color:#888;font-size:10px;">${t}</div>`;
+    const val = (v, col) => `<div style="color:${col || '#ddd'};font-size:14px;font-weight:bold;">${v}</div>`;
+    let c1, c2, c3;
+    if (run) {
+      const since = L.on ? new Date(L.on) : new Date(states[variables.line].last_changed);
+      const h = (Date.now() - since) / 3600000;
+      c1 = lab('Running') + val(fmtH(h), '#2196F3');
+      c2 = lab('Started') + val(since.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}));
+      c3 = lab('Est GPM') + val(cfg !== undefined ? cfg.toFixed(1) : '--', '#2196F3');
+    } else if (L.last) {
+      const d = new Date(L.last);
+      c1 = lab('Last run') + val(d.toLocaleDateString('en-US', {month: 'short', day: 'numeric'}));
+      c2 = lab('Time') + val(fmtH(L.h || 0));
+      c3 = lab(L.est ? 'GPM (est)' : 'GPM') + val(L.gpm ? L.gpm.toFixed(1) : (cfg !== undefined ? cfg.toFixed(1) : '--'));
+    } else {
+      c1 = lab('Last run') + val('—', '#666');
+      c2 = lab('Time') + val('—', '#666');
+      c3 = lab('Est GPM') + val(cfg !== undefined ? cfg.toFixed(1) : '--');
+    }
+    const yr = new Date().getFullYear();
+    const yh = L.yr === yr ? L.yh || 0 : 0, yg = L.yr === yr ? L.yg || 0 : 0;
+    const c4 = lab(yr + '') + val(yh ? `${fmtH(yh)}${yg ? ' · ' + fmtG(yg) + ' gal' : ''}` : '—', yh ? '#ddd' : '#666');
+    const rtc = variables.rtc && states[variables.rtc] ? `<div style="color:#888;font-size:11px;padding-top:4px;">RTC ~ ${(d => isNaN(d) ? states[variables.rtc].state : d.toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}))(new Date(states[variables.rtc].state))}</div>` : '';
+    return `<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1.4fr;text-align:center;padding-top:6px;margin-top:6px;border-top:1px solid #333;">
+      <div>${c1}</div><div>${c2}</div><div>${c3}</div><div>${c4}</div></div>${rtc}`;
+  ]]]
+JS
+
+LINE_TEMPLATE = {
+  'show_name' => false, 'show_state' => false, 'show_icon' => true,
+  'icon' => 'mdi:sprinkler-variant',
+  'triggers_update' => ['sensor.irrigation_status', 'sensor.irrigation_line_log', 'sensor.pump_monitor_pump_pressure', 'input_select.irrigation_next_c_line', 'input_boolean.irrigation_winter_mode', 'input_number.home_lawn_skip_days', 'input_number.pump_lawn_skip_days'],
+  'styles' => {
+    'card' => TILE_STYLE + [
+      { 'padding' => '10px 12px' },
+      { 'border' => "[[[\n#{LINE_JS_HEAD}\nreturn run || cur ? '2px solid #2196F3' : nxt ? '2px dashed #FF9800' : '2px solid transparent';\n]]]" }
+    ],
+    'grid' => [
+      { 'grid-template-areas' => '"i n chip" "info info info"' },
+      { 'grid-template-columns' => '40px 1fr auto' },
+      { 'align-items' => 'center' }
+    ],
+    'img_cell' => [{ 'justify-content' => 'flex-start' }, { 'width' => '40px' }],
+    'icon' => [
+      { 'width' => '30px' },
+      { 'color' => "[[[\n#{LINE_JS_HEAD}\nreturn run || cur ? '#2196F3' : nxt ? '#FF9800' : '#777';\n]]]" },
+      { 'animation' => "[[[\n#{LINE_JS_HEAD}\nreturn run ? 'rotating 2s linear infinite' : 'none';\n]]]" }
+    ],
+    'custom_fields' => {
+      'n' => [{ 'justify-self' => 'start' }, { 'text-align' => 'left' }],
+      'chip' => [{ 'justify-self' => 'end' }, { 'overflow' => 'visible' }, { 'padding' => '2px 0' }, { 'line-height' => '18px' }],
+      'info' => [{ 'width' => '100%' }]
+    }
+  },
+  'extra_styles' => "@keyframes rotating { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }",
+  'custom_fields' => { 'n' => LINE_NAME, 'chip' => LINE_CHIP, 'info' => LINE_INFO }
+}
+
+def key_for(code)
+  f, n = code[0], code[1]
+  case f
+  when 'H' then "home_lawn_zone_#{n}"
+  when 'P' then "pump_lawn_zone_#{n}"
+  else "field_#{f.downcase}_line_#{n}"
+  end
+end
+
+def line_entity(code)
+  f, n = code[0], code[1]
+  case f
+  when 'A', 'B' then "switch.pump_controller_field_#{f.downcase}_line_#{n}"
+  when 'C' then "input_boolean.field_c_line_#{n}"
+  when 'H' then "switch.home_controller_home_lawn_zone_#{n}_manual"
+  when 'P' then "switch.pump_controller_pump_lawn_zone_#{n}_manual"
+  end
+end
+
+def line_card(code)
+  f, n = code[0], code[1]
+  lawn = %w[H P].include?(f)
+  status = lawn ? "switch.#{f == 'H' ? 'home' : 'pump'}_controller_#{key_for(code)}_enabled" : "input_select.#{key_for(code)}_status"
+  ent = line_entity(code)
+  verb = f == 'C' ? 'Mark' : 'Open / close'
+  {
+    'type' => 'custom:button-card', 'template' => 'pm_line', 'entity' => ent,
+    'variables' => {
+      'code' => code, 'key' => key_for(code), 'line' => ent, 'status' => status,
+      'label' => lawn ? "Zone #{n}" : "Line #{n}",
+      'skip' => lawn ? "input_number.#{f == 'H' ? 'home' : 'pump'}_lawn_skip_days" : nil,
+      'rtc' => lawn ? "sensor.#{f == 'H' ? 'home' : 'pump'}_controller_rtc_zone_#{n}" : nil
+    }.compact,
+    # tap: Ready / Skip / Error (lawn: zone Enabled). hold: open/close the line itself.
+    'tap_action' => { 'action' => 'more-info', 'entity' => status },
+    'hold_action' => {
+      'action' => 'toggle', 'entity' => ent,
+      'confirmation' => { 'text' => "#{verb} #{code} by hand?" + (f == 'H' ? ' (Home Controller solenoids are live.)' : '') }
+    },
+    'grid_options' => { 'columns' => 12, 'rows' => 'auto' }
+  }
+end
+
+def heading(text, icon, badges = nil)
+  h = { 'type' => 'heading', 'heading' => text, 'heading_style' => 'title', 'icon' => icon }
+  h['badges'] = badges if badges
+  h
+end
+
+def skip_badges(e)
+  [
+    { 'type' => 'entity', 'entity' => e, 'show_state' => false, 'show_icon' => true, 'icon' => 'mdi:minus',
+      'tap_action' => { 'action' => 'perform-action', 'perform_action' => 'input_number.decrement', 'target' => { 'entity_id' => e }, 'data' => {} } },
+    { 'type' => 'entity', 'entity' => e, 'show_state' => true, 'show_icon' => false },
+    { 'type' => 'entity', 'entity' => e, 'show_state' => false, 'show_icon' => true, 'icon' => 'mdi:plus',
+      'tap_action' => { 'action' => 'perform-action', 'perform_action' => 'input_number.increment', 'target' => { 'entity_id' => e }, 'data' => {} } }
+  ]
+end
+
+# --- status tile -----------------------------------------------------------
+STATUS_JS = <<~JS
+  [[[
+    const s = id => states[id] ? states[id].state : 'unavailable';
+    const at = (id, k) => states[id] && states[id].attributes[k];
+    const ps = s('sensor.pump_monitor_pump_status');
+    const run = s('binary_sensor.pump_monitor_pump_running') === 'on';
+    const psi = parseFloat(s('sensor.pump_monitor_pump_pressure'));
+    const winter = s('input_boolean.irrigation_winter_mode') === 'on';
+    const auto = s('switch.pump_monitor_auto_lines') === 'on';
+    const psCol = /FAULT|SHUTDOWN|DEAD|ERROR/i.test(ps) ? '#F44336' : /PENDING/i.test(ps) ? '#FF9800' : run ? '#4CAF50' : '#999';
+    const running = (at('sensor.irrigation_status', 'running') || []);
+    const pc = states['input_select.irrigation_next_c_line'];
+    const po = (pc && pc.attributes.options) || [];
+    const curC = winter ? '' : po.length ? po[(po.indexOf(pc.state) + po.length - 1) % po.length] : '';
+    const next = winter ? 'none' : at('sensor.irrigation_status', 'next') || 'none';
+    const sched = at('sensor.irrigation_status', 'schedule') || '';
+    const est = at('sensor.irrigation_status', 'est_flow') || 0;
+    const kw = parseFloat(s('sensor.pump_power_2')) / 1000;
+    const temp = s('sensor.pump_temp');
+    const ff = parseFloat(s('sensor.pump_monitor_field_flow'));
+    const pond = s('binary_sensor.level_sensor_water_level_ok');
+    const lab = t => `<div style="color:#888;font-size:11px;margin-bottom:2px;">${t}</div>`;
+    const val = (v, col) => `<div style="color:${col};font-size:18px;font-weight:bold;">${v}</div>`;
+    const row = cells => `<div style="display:grid;grid-template-columns:repeat(${cells.length},1fr);text-align:center;padding:8px 0;border-top:1px solid #333;">${cells.map(x => `<div>${x}</div>`).join('')}</div>`;
+    const banner = winter ? `<div style="background:#0d47a1;color:#fff;border-radius:8px;padding:6px 10px;white-space:normal;margin-bottom:8px;text-align:center;font-weight:bold;">❄️ Winter mode — ${s('switch.pump_controller_winter_lockout') === 'on' ? 'lines locked out at the Pump Controller' : 'Pump Controller lockout is OFF'}</div>` : '';
+    return `${banner}
+      <div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:8px;">
+        <div style="color:${psCol};font-size:20px;font-weight:bold;text-align:left;">${ps}</div>
+        <div style="color:#eee;font-size:30px;font-weight:bold;">${isNaN(psi) ? '--' : psi.toFixed(1)}<span style="font-size:14px;color:#888;"> psi</span></div>
+      </div>
+      ${row([lab('Mode') + val(winter ? 'Winter' : auto ? 'Auto' : 'Manual', winter ? '#64B5F6' : auto ? '#4CAF50' : '#FF9800'),
+             lab('Today') + val(sched.replace(/.*\\((.*)\\)/, '$1'), '#ddd'),
+             lab('Est flow') + val(est ? est.toFixed(0) + ' GPM' : '—', '#ddd')])}
+      ${row([(running.length ? lab('Running') + val(running.join(', '), '#2196F3') : lab('Current (not running)') + val(curC || 'none', curC ? '#64B5F6' : '#666')),
+             lab('Next') + val(next, next === 'none' ? '#666' : '#FF9800'),
+             lab('Pond') + val(pond === 'on' ? 'OK' : pond === 'off' ? 'LOW' : 'offline', pond === 'on' ? '#4CAF50' : pond === 'off' ? '#F44336' : '#666')])}
+      ${row([lab('Pump power') + val(isNaN(kw) ? '--' : kw.toFixed(2) + ' kW', kw > 1 ? '#4CAF50' : '#999'),
+             (winter ? lab('Pump house') + val(temp + '°F', parseFloat(temp) <= 40 ? '#2196F3' : '#4CAF50')
+                    : lab('Field flow') + val(isNaN(ff) ? '--' : ff.toFixed(0) + ' GPM', ff > 0 ? '#2196F3' : '#999')),
+             lab('Pump') + val(run ? 'Running' : 'Stopped', run ? '#4CAF50' : '#999')])}`;
+  ]]]
+JS
+
+status_card = {
+  'type' => 'custom:button-card', 'template' => 'pm_tile', 'entity' => 'sensor.pump_monitor_pump_status',
+  'triggers_update' => %w[sensor.pump_monitor_pump_status sensor.pump_monitor_pump_pressure binary_sensor.pump_monitor_pump_running
+                          input_boolean.irrigation_winter_mode switch.pump_controller_winter_lockout switch.pump_monitor_auto_lines sensor.irrigation_status input_select.irrigation_next_c_line sensor.pump_power_2
+                          sensor.pump_temp sensor.pump_monitor_field_flow binary_sensor.level_sensor_water_level_ok],
+  'styles' => { 'grid' => [{ 'grid-template-areas' => '"s"' }], 'custom_fields' => { 's' => [{ 'width' => '100%' }] } },
+  'custom_fields' => { 's' => STATUS_JS },
+  'tap_action' => { 'action' => 'none' },
+  'grid_options' => { 'columns' => 'full', 'rows' => 'auto' }
+}
+
+def mode_button(name, icon, active_js, action, confirm, cols = 6)
+  {
+    'type' => 'custom:button-card', 'template' => 'pm_button', 'name' => name, 'icon' => icon,
+    # Winter: none lit, and taps do nothing (the CV preset buttons stay usable).
+    'variables' => { 'active' => active_js.sub('[[[', "[[[ if (states['input_boolean.irrigation_winter_mode'].state === 'on') return false;"), 'winter_lock' => true },
+    'tap_action' => action.merge('confirmation' => { 'text' => confirm }),
+    'grid_options' => { 'columns' => cols, 'rows' => 2 }
+  }
+end
+
+BUTTON_TEMPLATE = {
+  'show_state' => false, 'show_icon' => true, 'section_mode' => true,
+  'triggers_update' => %w[switch.pump_monitor_auto_lines input_boolean.irrigation_winter_mode],
+  'styles' => {
+    'card' => TILE_STYLE + [
+      { 'padding' => '8px' }, { 'height' => '100%' },
+      { 'border' => "[[[ return variables.active ? '2px solid ' + variables.color : '2px solid transparent'; ]]]" },
+      { 'pointer-events' => "[[[ return variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state === 'on' ? 'none' : 'auto'; ]]]" },
+      { 'opacity' => "[[[ return variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state === 'on' ? '0.45' : '1'; ]]]" }
+    ],
+    'img_cell' => [{ 'height' => '30px' }], 'icon' => [{ 'width' => '26px' }, { 'height' => '26px' }, { 'color' => "[[[ return variables.active ? variables.color : '#777'; ]]]" }],
+    'name' => [{ 'font-size' => '13px' }, { 'font-weight' => 'bold' }, { 'color' => "[[[ return variables.active ? variables.color : '#bbb'; ]]]" }]
+  }
+}
+
+manual_btn = mode_button('Manual · C', 'mdi:hand-back-right',
+  "[[[ return states['switch.pump_monitor_auto_lines'].state === 'off'; ]]]",
+  { 'action' => 'perform-action', 'perform_action' => 'switch.turn_off', 'target' => { 'entity_id' => 'switch.pump_monitor_auto_lines' } },
+  'Switch to Manual? Pump running: open the next Field C valve; once the pressure drops, the auto line closes and the CVs close. Pump stopped: the auto line closes now and the next C line is marked.')
+manual_btn['variables']['color'] = '#FF9800'
+auto_btn = mode_button('Auto · A, B', 'mdi:robot',
+  "[[[ return states['switch.pump_monitor_auto_lines'].state === 'on'; ]]]",
+  { 'action' => 'perform-action', 'perform_action' => 'switch.turn_on', 'target' => { 'entity_id' => 'switch.pump_monitor_auto_lines' } },
+  'Switch to Auto? Pump running: close the Field C valve; once the pressure rises, the next A/B line opens and the primary CV goes to 50 %. Pump stopped: the next A/B line opens now.')
+auto_btn['variables']['color'] = '#4CAF50'
+c_btn = mode_button('C line swapped', 'mdi:swap-horizontal', '[[[ return false; ]]]',
+  { 'action' => 'perform-action', 'perform_action' => 'script.irrigation_start_c_line' },
+  'Mark the next Field C line as running (for when the swap was not seen)?', 6)
+c_btn['variables']['color'] = '#FF9800'
+a_btn = mode_button('Next A/B line', 'mdi:skip-next-circle', '[[[ return false; ]]]',
+  { 'action' => 'perform-action', 'perform_action' => 'script.irrigation_next_auto_line' },
+  'Open the next Ready Field A/B line now and close the current one?', 6)
+a_btn['variables']['color'] = '#4CAF50'
+
+# --- totals + pump tile ------------------------------------------------------
+TOTALS_JS = <<~JS
+  [[[
+    const n = id => parseFloat(states[id] ? states[id].state : NaN);
+    const gal = n('sensor.pump_monitor_field_water_this_year');
+    const kwh = n('sensor.pump_power_pump_energy_this_year');
+    const usd = n('sensor.pump_cost_this_year');
+    const rate = n('input_number.electricity_rate');
+    const lab = t => `<div style="color:#888;font-size:11px;margin-bottom:2px;">${t}</div>`;
+    const val = (v, col) => `<div style="color:${col};font-size:18px;font-weight:bold;">${v}</div>`;
+    const sub = t => `<div style="color:#666;font-size:11px;">${t}</div>`;
+    return `<div style="color:#ccc;font-size:14px;text-align:center;margin-bottom:6px;">${new Date().getFullYear()} totals</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;padding:8px 0;border-top:1px solid #333;">
+        <div>${lab('Water to the dirt')}${val(isNaN(gal) ? '--' : (gal / 1e6).toFixed(2) + 'M gal', '#2196F3')}${sub(isNaN(gal) ? '' : (gal / 325851).toFixed(1) + ' acre-ft')}</div>
+        <div>${lab('Pump energy')}${val(isNaN(kwh) ? '--' : Math.round(kwh).toLocaleString() + ' kWh', '#FFC107')}${sub('Shelly')}</div>
+        <div>${lab('Electricity')}${val(isNaN(usd) ? '--' : '$' + usd.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}), '#4CAF50')}${sub('@ $' + rate.toFixed(3) + '/kWh')}</div>
+      </div>`;
+  ]]]
+JS
+
+CV_JS = <<~JS
+  [[[
+    const s = id => states[id] ? states[id].state : 'unavailable';
+    const lab = t => `<div style="color:#888;font-size:11px;margin-bottom:2px;">${t}</div>`;
+    const val = (v, col) => `<div style="color:${col};font-size:18px;font-weight:bold;">${v}</div>`;
+    const cv = i => {
+      const pos = parseFloat(s(`sensor.pump_monitor_cv${i}_position`));
+      const flow = parseFloat(s(`sensor.pump_monitor_cv${i}_recycle_flow`));
+      const err = s(`binary_sensor.pump_monitor_cv${i}_error`) === 'on';
+      return lab(`CV${i}`) + val(isNaN(pos) ? '--' : pos.toFixed(0) + ' %', err ? '#F44336' : pos > 0 ? '#4CAF50' : '#999') +
+        `<div style="color:${err ? '#F44336' : '#666'};font-size:11px;">${err ? 'ERROR' : (isNaN(flow) ? '--' : flow.toFixed(1)) + ' GPM'}</div>`;
+    };
+    const rec = s('binary_sensor.pump_monitor_recycle_status');
+    const ff = parseFloat(s('sensor.pump_monitor_field_flow'));
+    return `<div style="color:#ccc;font-size:14px;text-align:center;margin-bottom:6px;">Recycle valves</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;padding:8px 0;border-top:1px solid #333;">
+        <div>${cv(1)}</div><div>${cv(2)}</div>
+        <div>${lab('Recycle')}${val(rec === 'on' ? 'Proven' : 'No flow', rec === 'on' ? '#4CAF50' : '#999')}<div style="color:#666;font-size:11px;">field ${isNaN(ff) ? '--' : ff.toFixed(0)} GPM</div></div>
+      </div>`;
+  ]]]
+JS
+
+def info_tile(entity, js, triggers)
+  {
+    'type' => 'custom:button-card', 'template' => 'pm_tile', 'entity' => entity, 'triggers_update' => triggers,
+    'styles' => { 'grid' => [{ 'grid-template-areas' => '"s"' }], 'custom_fields' => { 's' => [{ 'width' => '100%' }] } },
+    'custom_fields' => { 's' => js }, 'tap_action' => { 'action' => 'more-info' },
+    'grid_options' => { 'columns' => 12, 'rows' => 'auto' }
+  }
+end
+
+totals = info_tile('sensor.pump_cost_this_year', TOTALS_JS,
+                   %w[sensor.pump_monitor_field_water_this_year sensor.pump_power_pump_energy_this_year sensor.pump_cost_this_year input_number.electricity_rate])
+cvs = info_tile('sensor.pump_monitor_recycle_flow', CV_JS,
+                %w[sensor.pump_monitor_cv1_position sensor.pump_monitor_cv2_position sensor.pump_monitor_cv1_recycle_flow sensor.pump_monitor_cv2_recycle_flow
+                   binary_sensor.pump_monitor_cv1_error binary_sensor.pump_monitor_cv2_error binary_sensor.pump_monitor_recycle_status sensor.pump_monitor_field_flow])
+
+def reset_button(i)
+  {
+    'type' => 'tile', 'entity' => "button.pump_monitor_cv#{i}_reset", 'name' => "Reset CV#{i} error", 'color' => 'red',
+    'tap_action' => { 'action' => 'perform-action', 'perform_action' => 'button.press', 'target' => { 'entity_id' => "button.pump_monitor_cv#{i}_reset" },
+                      'confirmation' => { 'text' => "Strainer cleaned? Reset the CV#{i} error." } },
+    'hide_state' => true, 'grid_options' => { 'columns' => 6, 'rows' => 1 },
+    'visibility' => [{ 'condition' => 'state', 'entity' => "binary_sensor.pump_monitor_cv#{i}_error", 'state' => 'on' }]
+  }
+end
+
+PRESSURE = {
+  'type' => 'history-graph', 'hours_to_show' => 30, 'min_y_axis' => -10, 'max_y_axis' => 120, 'expand_legend' => true,
+  'entities' => [
+    { 'entity' => 'sensor.pump_monitor_pump_pressure', 'name' => 'Pump' },
+    { 'entity' => 'sensor.pump_monitor_est_pressure', 'name' => 'Est' },
+    { 'entity' => 'sensor.pump_monitor_est_pressure_delta', 'name' => 'Delta' },
+    { 'entity' => 'sensor.pump_monitor_pump_flow_psi', 'name' => 'GPM' }
+  ],
+  'grid_options' => { 'columns' => 'full', 'rows' => 7 }
+}
+
+main_sections = [
+  { 'type' => 'grid', 'column_span' => 2, 'cards' => [
+    heading('Pump Monitor', 'mdi:water-pump'), status_card, auto_btn, a_btn, manual_btn, c_btn
+  ] },
+  { 'type' => 'grid', 'column_span' => 2, 'cards' => [heading('Pump Pressure', 'mdi:chart-line'), PRESSURE] },
+  { 'type' => 'grid', 'cards' => [heading('Field A', 'mdi:align-vertical-center')] + %w[A1 A2 A3 A4].map { |c| line_card(c) } },
+  { 'type' => 'grid', 'cards' => [heading('Field B', 'mdi:pig')] + %w[B1 B2 B3].map { |c| line_card(c) } },
+  { 'type' => 'grid', 'cards' => [heading('Field C', 'mdi:forest-outline')] + %w[C1 C2 C3 C4].map { |c| line_card(c) } },
+  { 'type' => 'grid', 'cards' => [heading('Totals & CVs', 'mdi:counter'), totals, cvs, reset_button(1), reset_button(2)] },
+  { 'type' => 'grid', 'cards' => [heading('Home Lawn', 'mdi:grass', skip_badges('input_number.home_lawn_skip_days'))] + %w[H1 H2 H3 H4].map { |c| line_card(c) } },
+  { 'type' => 'grid', 'cards' => [heading('Pump Lawn', 'mdi:pipe-valve', skip_badges('input_number.pump_lawn_skip_days'))] + %w[P1 P2].map { |c| line_card(c) } }
+]
+
+# --- setup view --------------------------------------------------------------
+def field_setup(field, n)
+  rows = (1..n).flat_map do |i|
+    k = "field_#{field.downcase}_line_#{i}"
+    [{ 'type' => 'section', 'label' => "#{field}#{i}" },
+     { 'entity' => "input_select.#{k}_status", 'name' => 'Status' },
+     { 'entity' => "input_select.#{k}_nozzle", 'name' => 'Nozzle' },
+     { 'entity' => "input_number.#{k}_heads", 'name' => 'Heads' },
+     { 'entity' => "input_number.#{k}_gpm", 'name' => 'GPM (if Total GPM)' }]
+  end
+  { 'type' => 'grid', 'cards' => [heading("Field #{field}", 'mdi:cog'), { 'type' => 'entities', 'entities' => rows, 'state_color' => true }] }
+end
+
+lawn_setup = {
+  'type' => 'grid', 'cards' => [
+    heading('Lawns (GPM per zone)', 'mdi:grass'),
+    { 'type' => 'entities', 'entities' => (1..4).map { |i| { 'entity' => "input_number.home_lawn_zone_#{i}_gpm", 'name' => "Home Zone #{i}" } } +
+                                          (1..2).map { |i| { 'entity' => "input_number.pump_lawn_zone_#{i}_gpm", 'name' => "Pump Zone #{i}" } } }
+  ]
+}
+
+schedule_setup = {
+  'type' => 'grid', 'cards' => [
+    heading('Rotation & schedule', 'mdi:calendar-sync'),
+    { 'type' => 'entities', 'entities' => [
+      { 'entity' => 'input_datetime.irrigation_change_time', 'name' => 'Change time (the day turns)' },
+      { 'entity' => 'input_select.irrigation_next_c_line', 'name' => 'Next C line (pointer)' },
+      { 'entity' => 'input_select.irrigation_next_auto_line', 'name' => 'Next A/B line (pointer)' },
+      { 'entity' => 'input_number.field_a_run_hours', 'name' => 'Field A run hours' },
+      { 'entity' => 'input_number.field_b_run_hours', 'name' => 'Field B run hours' },
+      { 'entity' => 'input_number.electricity_rate', 'name' => 'Electricity rate' },
+      { 'entity' => 'input_boolean.irrigation_winter_mode', 'name' => 'Winter mode' },
+      { 'entity' => 'switch.pump_monitor_auto_lines', 'name' => 'Auto Lines (Pump Monitor)' }
+    ] },
+    { 'type' => 'markdown', 'content' => "**Week:** Mon–Thu Field C by hand (Manual) · Fri–Sun Fields A, B on solenoids (Auto). At the change time ({{ today_at(states('input_datetime.irrigation_change_time')).strftime('%-I:%M %p') }}): Mon → Manual, Fri → Auto, Tue–Thu → swap reminder.\n\n**Rotation** is the pointer's option order; Skip / Error lines are passed over. Tap a line tile for Ready / Skip / Error; hold it to open/close the line by hand.\n\n**Wrong C line marked?** Press *C swapped* until the right line shows: with no swap dip since the run began, the run (time and water) moves with it." }
+  ]
+}
+
+# HA's own valve-position slider is drawn inverted (inverted: true - 25 % open
+# fills ~75 % of the bar), so the CVs get plain preset buttons instead.
+def cv_presets(i)
+  v = "valve.pump_monitor_valve_#{i}"
+  [{ 'type' => 'tile', 'entity' => v, 'name' => "CV#{i}", 'tap_action' => { 'action' => 'none' }, 'grid_options' => { 'columns' => 12 } }] +
+    [0, 25, 50, 100].map do |p|
+      { 'type' => 'custom:button-card', 'template' => 'pm_button', 'entity' => v, 'name' => "#{p} %", 'show_icon' => false,
+        'variables' => { 'active' => "[[[ return Math.round(entity.attributes.current_position) === #{p}; ]]]", 'color' => '#4CAF50' },
+        'tap_action' => { 'action' => 'perform-action', 'perform_action' => 'valve.set_valve_position', 'target' => { 'entity_id' => v },
+                          'data' => { 'position' => p }, 'confirmation' => { 'text' => "CV#{i} to #{p} %? (only above 40 °F)" } },
+        'grid_options' => { 'columns' => 3, 'rows' => 1 } }
+    end
+end
+
+automations_setup = {
+  'type' => 'grid', 'cards' => [
+    heading('Automations', 'mdi:robot'),
+    { 'type' => 'entities', 'state_color' => true, 'entities' => %w[
+      automation.irrigation_schedule_8_am automation.irrigation_mode_hand_over automation.irrigation_auto_line_timer
+      automation.irrigation_auto_line_no_flow automation.irrigation_c_line_swap automation.irrigation_winter_mode
+      automation.pump_monitor_alert automation.home_lawn_zones automation.pump_lawn_zones
+    ] },
+    heading('Recycle valves (hand set)', 'mdi:valve'),
+    *cv_presets(1), *cv_presets(2),
+    { 'type' => 'markdown', 'content' => "Move the CVs only above 40 °F (pump house {{ states('sensor.pump_temp') }} °F now)." }
+  ]
+}
+
+config = {
+  'button_card_templates' => {
+    'pm_tile' => { 'show_name' => false, 'show_icon' => false, 'show_state' => false,
+                   'styles' => { 'card' => TILE_STYLE + [{ 'padding' => '14px' }] } },
+    'pm_line' => LINE_TEMPLATE,
+    'pm_button' => BUTTON_TEMPLATE
+  },
+  'views' => [
+    { 'title' => 'Pump Monitor', 'path' => 'main', 'icon' => 'mdi:water-pump', 'type' => 'sections', 'max_columns' => 4,
+      'sections' => main_sections },
+    { 'title' => 'Setup', 'path' => 'setup', 'icon' => 'mdi:cog', 'type' => 'sections', 'max_columns' => 4,
+      'sections' => [field_setup('A', 4), field_setup('B', 3), field_setup('C', 4), lawn_setup, schedule_setup, automations_setup] }
+  ]
+}
+
+puts JSON.pretty_generate(config)

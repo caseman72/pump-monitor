@@ -1,0 +1,193 @@
+
+  # ---- Pump Monitor dashboard (2026-12-14, Claude): irrigation lines ----
+  # Macros in custom_templates/irrigation.jinja. Repo copy:
+  # pump-monitor/ha/irrigation-templates.yaml
+  - sensor:
+      - name: "Irrigation Status"
+        unique_id: irrigation_status
+        icon: mdi:sprinkler-variant
+        # Open lines ("C3", "A2, H1") or "none".
+        state: >-
+          {% from 'irrigation.jinja' import line_open %}
+          {% set ns = namespace(o=[]) %}
+          {% for c in ['A1','A2','A3','A4','B1','B2','B3','C1','C2','C3','C4','H1','H2','H3','H4','P1','P2'] %}
+            {% if line_open(c) == 'True' %}{% set ns.o = ns.o + [c] %}{% endif %}
+          {% endfor %}
+          {{ ns.o | join(', ') if ns.o else 'none' }}
+        attributes:
+          running: >-
+            {% from 'irrigation.jinja' import line_open %}
+            {% set ns = namespace(o=[]) %}
+            {% for c in ['A1','A2','A3','A4','B1','B2','B3','C1','C2','C3','C4','H1','H2','H3','H4','P1','P2'] %}
+              {% if line_open(c) == 'True' %}{% set ns.o = ns.o + [c] %}{% endif %}
+            {% endfor %}
+            {{ ns.o }}
+          # Configured GPM of every line (heads x nozzle, or Total GPM).
+          gpm: >-
+            {% from 'irrigation.jinja' import line_gpm %}
+            {% set ns = namespace(d={}) %}
+            {% for c in ['A1','A2','A3','A4','B1','B2','B3','C1','C2','C3','C4','H1','H2','H3','H4','P1','P2'] %}
+              {% set ns.d = dict(ns.d, **{c: line_gpm(c) | float(0)}) %}
+            {% endfor %}
+            {{ ns.d }}
+          # Sum of the open lines' GPM (feeds Irrigation Est Pressure).
+          est_flow: >-
+            {% from 'irrigation.jinja' import line_open, line_gpm %}
+            {% set ns = namespace(q=0) %}
+            {% for c in ['A1','A2','A3','A4','B1','B2','B3','C1','C2','C3','C4','H1','H2','H3','H4','P1','P2'] %}
+              {% if line_open(c) == 'True' %}{% set ns.q = ns.q + line_gpm(c) | float(0) %}{% endif %}
+            {% endfor %}
+            {{ ns.q | round(1) }}
+          # First Ready line from each rotation pointer.
+          next_c: >-
+            {% from 'irrigation.jinja' import next_ready %}{{ next_ready('input_select.irrigation_next_c_line') or 'none' }}
+          next_auto: >-
+            {% from 'irrigation.jinja' import next_ready %}{{ next_ready('input_select.irrigation_next_auto_line') or 'none' }}
+          # What the schedule opens next. The day turns at the change time
+          # (input_datetime.irrigation_change_time): Mon-Wed the next change
+          # is a C swap; Thu-Sun it is an auto line.
+          next: >-
+            {% from 'irrigation.jinja' import next_ready, sched_day %}
+            {% set sd = sched_day() | int %}
+            {{ (next_ready('input_select.irrigation_next_c_line') if sd in [0, 1, 2] else next_ready('input_select.irrigation_next_auto_line')) or 'none' }}
+          schedule: >-
+            {% from 'irrigation.jinja' import sched_day %}
+            {% set sd = sched_day() | int %}
+            {{ 'Manual (Field C)' if sd in [0, 1, 2, 3] else 'Auto (Fields A, B)' }}
+
+  # Per-line run log v2 (2026-12-15): last run (start, end, hours,
+  # gallons, avg GPM) and this year's hours/gallons per line.
+  # - Gallons are settled at every line change: the field water since the
+  #   last change (Field Water This Year, which holds while the pump is
+  #   off) is shared by the lines that were open, by their configured GPM.
+  #   No reading at both ends: configured GPM x minutes while the Shelly
+  #   reads > 1 kW, else 0 (est: true on that run).
+  # - Field C hand-off (another C line marked open < 90 s before this one
+  #   closes, as script.irrigation_start_c_line does): if the pump dipped
+  #   below 40 psi (a swap) after this run started, the run ends at the dip
+  #   and the new line starts there; with no dip it is a correction ('C
+  #   swapped' pressed to fix the marker), so the whole run moves to the
+  #   new line and this line's last run is left as it was.
+  # - lines['_'] is the bookkeeping: t/w = time and water at the last
+  #   change, x = last dip, open = {line: GPM} open since then.
+  - triggers:
+      - trigger: state
+        entity_id: &irrigation_line_entities
+          - switch.pump_controller_field_a_line_1
+          - switch.pump_controller_field_a_line_2
+          - switch.pump_controller_field_a_line_3
+          - switch.pump_controller_field_a_line_4
+          - switch.pump_controller_field_b_line_1
+          - switch.pump_controller_field_b_line_2
+          - switch.pump_controller_field_b_line_3
+          - input_boolean.field_c_line_1
+          - input_boolean.field_c_line_2
+          - input_boolean.field_c_line_3
+          - input_boolean.field_c_line_4
+          - switch.home_controller_home_lawn_zone_1_manual
+          - switch.home_controller_home_lawn_zone_2_manual
+          - switch.home_controller_home_lawn_zone_3_manual
+          - switch.home_controller_home_lawn_zone_4_manual
+          - switch.pump_controller_pump_lawn_zone_1_manual
+          - switch.pump_controller_pump_lawn_zone_2_manual
+        from: "off"
+        to: "on"
+        id: "on"
+      - trigger: state
+        entity_id: *irrigation_line_entities
+        from: "on"
+        to: "off"
+        id: "off"
+      # The swap signature (both C lines open): marks the dip time.
+      - trigger: numeric_state
+        entity_id: sensor.pump_monitor_pump_pressure
+        below: 40
+        for:
+          seconds: 2
+        id: dip
+      # Clears the log (tests, or a fresh start): fire irrigation_line_log_reset.
+      - trigger: event
+        event_type: irrigation_line_log_reset
+        id: reset
+    sensor:
+      - name: "Irrigation Line Log"
+        unique_id: irrigation_line_log
+        icon: mdi:notebook-outline
+        state: >-
+          {% from 'irrigation.jinja' import line_code %}{{ trigger.id if trigger.id in ['reset', 'dip'] else line_code(trigger.entity_id) ~ ' ' ~ trigger.id }}
+        attributes:
+          lines: >-
+            {% from 'irrigation.jinja' import line_code, line_gpm, line_open %}
+            {% if trigger.id == 'reset' %}{{ {} }}{% else %}
+            {% set tnow = now() %}
+            {% set log = this.attributes.get('lines') if this.attributes.get('lines') is mapping else {} %}
+            {% set s = log.get('_') if log.get('_') is mapping else {} %}
+            {% set open0 = s.get('open') if s.get('open') is mapping else {} %}
+            {% set tot = open0.values() | sum %}
+            {% set w = states('sensor.pump_monitor_field_water_this_year') %}
+            {% set w = w | float if w | is_number else none %}
+            {% set w0 = s.get('w') %}
+            {% set meas = w is not none and w0 is number %}
+            {# Water since the last change; a smaller reading is the Jan 1 reset. #}
+            {% if meas %}{% set d = (w - w0) if w >= w0 else w %}
+            {% elif s.get('t') and states('sensor.pump_power_2') | float(0) > 1000 %}{% set d = tot * (tnow - as_datetime(s.get('t'))).total_seconds() / 60 %}
+            {% else %}{% set d = 0 %}{% endif %}
+            {% set ns = namespace(log=log) %}
+            {% for k, g in open0.items() %}
+              {% set e = ns.log.get(k) if ns.log.get(k) is mapping else {} %}
+              {% set sh = (g / tot) if tot > 0 else 1 / (open0 | length) %}
+              {% set ns.log = dict(ns.log, **{k: dict(e, acc=(e.get('acc', 0) + d * sh) | round(1), re=e.get('re', false) or (d > 0 and not meas))}) %}
+            {% endfor %}
+            {% set x = s.get('x') %}
+            {% if trigger.id == 'dip' %}
+              {% for k in open0 %}
+                {% set ns.log = dict(ns.log, **{k: dict(ns.log[k], ax=ns.log[k].get('acc', 0))}) %}
+              {% endfor %}
+              {% set x = tnow.isoformat() %}
+            {% elif trigger.id == 'on' %}
+              {% set k = line_code(trigger.entity_id) %}
+              {% set e = ns.log.get(k) if ns.log.get(k) is mapping else {} %}
+              {% set ns.log = dict(ns.log, **{k: dict(e, on=tnow.isoformat(), acc=0, ax=0, re=false)}) %}
+            {% else %}
+              {% set k = line_code(trigger.entity_id) %}
+              {% set e = ns.log.get(k) if ns.log.get(k) is mapping else {} %}
+              {% set on = as_datetime(e.get('on')) if e.get('on') else trigger.from_state.last_changed %}
+              {% set hn = namespace(j='') %}
+              {% if k[0] == 'C' %}
+                {% for j in ['C1', 'C2', 'C3', 'C4'] if j != k and hn.j == '' %}
+                  {% set ej = ns.log.get(j) if ns.log.get(j) is mapping else {} %}
+                  {% if ej.get('on') and (tnow - as_datetime(ej.get('on'))).total_seconds() < 90 %}{% set hn.j = j %}{% endif %}
+                {% endfor %}
+              {% endif %}
+              {% set xs = as_datetime(x) if x else none %}
+              {% set cut = hn.j != '' and xs is not none and xs > on %}
+              {% if hn.j != '' and not cut %}
+                {# Correction: the new line takes the whole run. #}
+                {% set ej = ns.log[hn.j] %}
+                {% set ns.log = dict(ns.log, **{hn.j: dict(ej, on=on.isoformat(), acc=(ej.get('acc', 0) + e.get('acc', 0)) | round(1), ax=0, re=ej.get('re', false) or e.get('re', false))}) %}
+                {% set ns.log = dict(ns.log, **{k: dict(e, on=none, acc=0, ax=0, re=false)}) %}
+              {% else %}
+                {% if cut %}
+                  {# Swap at the dip: what came after it goes to the new line. #}
+                  {% set ej = ns.log[hn.j] %}
+                  {% set ns.log = dict(ns.log, **{hn.j: dict(ej, on=xs.isoformat(), acc=(ej.get('acc', 0) + e.get('acc', 0) - e.get('ax', 0)) | round(1))}) %}
+                {% endif %}
+                {% set end = xs if cut else tnow %}
+                {% set gal = e.get('ax', 0) if cut else e.get('acc', 0) %}
+                {% set hrs = (end - on).total_seconds() / 3600 %}
+                {% set y = tnow.year %}
+                {% set same = e.get('yr') == y %}
+                {% set ns.log = dict(ns.log, **{k: dict(e, on=none, acc=0, ax=0, re=false,
+                     start=on.isoformat(), last=end.isoformat(),
+                     h=hrs | round(2), gal=gal | round(0), gpm=((gal / (hrs * 60)) if hrs > 0 else 0) | round(1),
+                     est=e.get('re', false), yr=y,
+                     yh=((e.get('yh', 0) if same else 0) + hrs) | round(2),
+                     yg=((e.get('yg', 0) if same else 0) + gal) | round(0))}) %}
+              {% endif %}
+            {% endif %}
+            {% set on_now = namespace(d={}) %}
+            {% for c in ['A1','A2','A3','A4','B1','B2','B3','C1','C2','C3','C4','H1','H2','H3','H4','P1','P2'] %}
+              {% if line_open(c) == 'True' %}{% set on_now.d = dict(on_now.d, **{c: line_gpm(c) | float(0)}) %}{% endif %}
+            {% endfor %}
+            {{ dict(ns.log, **{'_': {'t': tnow.isoformat(), 'w': w, 'x': x, 'open': on_now.d}}) }}
+            {% endif %}

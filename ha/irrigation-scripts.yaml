@@ -1,0 +1,97 @@
+# HA UI scripts (scripts.yaml on machone), exported 2026-12-14.
+irrigation_next_auto_line:
+  alias: Irrigation Next Auto Line
+  icon: mdi:skip-next-circle
+  description: Open the next Ready auto line (Field A/B solenoid) from the Irrigation
+    Next Auto Line pointer, keep the old one open 15 s (no dead head while the solenoids
+    swap), close the other auto lines, then move the pointer past it. Lines whose
+    Status is Skip or Error are passed over; the pointer's option order is the rotation.
+    Called by the auto-line timer, the no-flow check and the Auto hand-over. Does
+    nothing in winter mode.
+  mode: single
+  sequence:
+  - condition: state
+    entity_id: input_boolean.irrigation_winter_mode
+    state: 'off'
+    note: 'Winter mode: do nothing (Casey 12-14).'
+  - variables:
+      nxt: "{{ state_attr('sensor.irrigation_status', 'next_auto') }}"
+  - if:
+    - condition: state
+      entity_id: sensor.irrigation_status
+      attribute: next_auto
+      state: none
+    then:
+    - action: ntfy.publish
+      target:
+        entity_id: notify.home_casey
+      data:
+        title: "⚠️ No auto line Ready"
+        message: Every Field A/B line is Skip or Error - nothing to open. The CVs
+          carry the pump. {{ now().strftime('%-I:%M %p') }}
+    - stop: No auto line is Ready
+  - variables:
+      ent: "{% from 'irrigation.jinja' import line_entity %}{{ line_entity(nxt) }}"
+  - action: switch.turn_on
+    target:
+      entity_id: "{{ ent }}"
+  - delay:
+      seconds: 15
+  - action: switch.turn_off
+    target:
+      entity_id: "{{ ['switch.pump_controller_field_a_line_1', 'switch.pump_controller_field_a_line_2',
+        'switch.pump_controller_field_a_line_3', 'switch.pump_controller_field_a_line_4',
+        'switch.pump_controller_field_b_line_1', 'switch.pump_controller_field_b_line_2',
+        'switch.pump_controller_field_b_line_3'] | reject('eq', ent) | list }}"
+  - action: input_select.select_option
+    target:
+      entity_id: input_select.irrigation_next_auto_line
+    data:
+      option: "{% from 'irrigation.jinja' import after %}{{ after('input_select.irrigation_next_auto_line',
+        nxt) }}"
+irrigation_start_c_line:
+  alias: Irrigation Start C Line
+  icon: mdi:hand-water
+  description: 'Mark the next Ready Field C line (from the Irrigation Next C Line
+    pointer) as the one running, clear the other C markers, and move the pointer past
+    it. Field C is hand valves: this only records what Casey opened, for the dashboard,
+    Est Pressure and the run log. Called by the Manual hand-over and the C-swap detector;
+    also a dashboard button. Does nothing in winter mode.'
+  mode: single
+  sequence:
+  - condition: state
+    entity_id: input_boolean.irrigation_winter_mode
+    state: 'off'
+    note: 'Winter mode: do nothing (Casey 12-14).'
+  - variables:
+      nxt: "{{ state_attr('sensor.irrigation_status', 'next_c') }}"
+  - if:
+    - condition: state
+      entity_id: sensor.irrigation_status
+      attribute: next_c
+      state: none
+    then:
+    - action: ntfy.publish
+      target:
+        entity_id: notify.home_casey
+      data:
+        title: "⚠️ No Field C line Ready"
+        message: Every Field C line is Skip or Error. {{ now().strftime('%-I:%M %p')
+          }}
+    - stop: No C line is Ready
+  - variables:
+      ent: "{% from 'irrigation.jinja' import line_entity %}{{ line_entity(nxt) }}"
+  - action: input_boolean.turn_on
+    target:
+      entity_id: "{{ ent }}"
+  - action: input_boolean.turn_off
+    target:
+      entity_id: "{{ ['input_boolean.field_c_line_1', 'input_boolean.field_c_line_2',
+        'input_boolean.field_c_line_3', 'input_boolean.field_c_line_4'] | reject('eq',
+        ent) | list }}"
+  - action: input_select.select_option
+    target:
+      entity_id: input_select.irrigation_next_c_line
+    data:
+      option: "{% from 'irrigation.jinja' import after %}{{ after('input_select.irrigation_next_c_line',
+        nxt) }}"

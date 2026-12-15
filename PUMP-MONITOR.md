@@ -44,6 +44,11 @@ We have helpers for GPM:
 
 We a helper for estimating pressure `sensor.pump_monitor_irrigation_est_pressure`:
 
+> **Gone (2026-12-15):** this helper and its Delta were deleted from HA.
+> Est Pressure / Est Pressure Delta are now computed on Pump Monitor
+> (`sensor.pump_monitor_est_pressure`, `_delta`) from HA's open-line list;
+> see README "Home Assistant entities (v3)". The template below is history.
+
 ```
 {% set ns = namespace(heads=0) %}
 

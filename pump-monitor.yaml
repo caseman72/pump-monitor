@@ -64,6 +64,11 @@ substitutions:
   # Field A line running (~53 psi): 5 gal in 130 s at 25 % = 2.31 GPM.
   # Measured up to 50 % total opening only; beyond that it is a guess.
   recycle_gpm_per_pct: "0.0923"
+  # Est Pressure model (moved here from the HA template helper 12-15, same
+  # numbers): P = est_p0 - est_k * Q^2, Q = open lines GPM + recycle GPM.
+  # NOTE: Field Flow below inverts a different fit (61.3 / 0.001165).
+  est_p0: "60.2"
+  est_k: "0.001265"
   # Flow meters on the CV returns (SENSTREE 1/2" hall, 1-30 L/min, the
   # FL-408 type). Pulses per second per L/min: 7.5 is the usual figure for
   # this sensor family - NOT verified for these. Calibrate on the first
@@ -954,6 +959,10 @@ sensor:
   # Calibration is then on SENSOR-side volts against the measured 5.045 V
   # supply: 1.009 V = 0 psi, 5.045 V = 100 psi (ratiometric). Add a third
   # calibrate_linear point to match a reference gauge if preferred.
+  # Zero re-fit 2026-12-14: pump off all day (Shelly 0 W) the sensor sat at
+  # 1.032-1.035 V (hourly means), which read 0.6 psi -> 1.034 V = 0 psi.
+  # Piecewise (exact) so only 0-10 psi moves: 10 psi and up keep the old
+  # 1.009/5.045 line the pump curve, Est model and thresholds were fit to.
   - platform: adc
     pin: GPIO0
     id: pressure_volts
@@ -979,8 +988,11 @@ sensor:
     icon: "mdi:gauge"
     filters:
       - calibrate_linear:
-          - 1.009 -> 0.0
-          - 5.045 -> 100.0
+          method: exact
+          datapoints:
+            - 1.034 -> 0.0
+            - 1.4126 -> 10.0
+            - 5.045 -> 100.0
       - clamp:
           min_value: 0
           max_value: 110
@@ -1023,6 +1035,67 @@ sensor:
       return q > r ? q - r : 0.0f;
     filters:
       - delta: 0.2
+
+  # ---- What is open, from HA (12-15, Casey: "PC, HC should push events to
+  # PM"). sensor.irrigation_status is HA's one list of open lines: the A/B
+  # solenoids and pump lawn (pump-controller), the house lawn
+  # (home-controller) and the C hand lines (HA markers), with each line's
+  # configured GPM. HA pushes every change; nothing here acts on it - Est
+  # Pressure is for the eye and the chart, never a safety action.
+  - platform: homeassistant
+    id: lines_gpm
+    entity_id: sensor.irrigation_status
+    attribute: est_flow
+    internal: true
+  # Shelly pump power: ice in the transducer line reads up to ~101 psi with
+  # the pump off, so "running" for Est also needs > 1 kW when it is known.
+  - platform: homeassistant
+    id: pump_watts
+    entity_id: sensor.pump_power_2
+    internal: true
+
+  # Expected pressure for the open lines + recycle. 0 with the pump off;
+  # unknown when HA (the line list) is not connected.
+  - platform: template
+    name: "Est Pressure"
+    id: est_pressure
+    unit_of_measurement: "psi"
+    device_class: pressure
+    state_class: measurement
+    icon: "mdi:gauge-low"
+    accuracy_decimals: 1
+    update_interval: 2s
+    lambda: |-
+      float w = id(pump_watts).state;
+      if (!id(pump_running).state || (!isnan(w) && w <= 1000.0f)) return 0.0f;
+      float g = id(lines_gpm).state;
+      if (isnan(g)) return NAN;
+      float r = id(recycle_gpm).state;
+      float q = g + (isnan(r) ? 0.0f : r);
+      return ${est_p0} - ${est_k} * q * q;
+    filters:
+      - delta: 0.1
+
+  # Est - Pump, clamped to +/-10 for the chart. 0 with the pump off.
+  # Positive = pressure lower than expected (more water going out: a
+  # broken head or riser, or an extra line open).
+  - platform: template
+    name: "Est Pressure Delta"
+    id: est_delta
+    unit_of_measurement: "psi"
+    device_class: pressure
+    state_class: measurement
+    icon: "mdi:delta"
+    accuracy_decimals: 1
+    update_interval: 2s
+    lambda: |-
+      float e = id(est_pressure).state, p = id(pump_pressure).state;
+      if (isnan(e) || isnan(p)) return NAN;
+      if (e == 0.0f) return 0.0f;
+      float d = e - p;
+      return d > 10.0f ? 10.0f : (d < -10.0f ? -10.0f : d);
+    filters:
+      - delta: 0.1
 
   # Water going back to the pond through the two recycle valves, from the
   # valve positions (not measured flow): ${recycle_gpm_per_pct} GPM per % open, per valve.
@@ -1155,6 +1228,17 @@ binary_sensor:
       - delayed_off: 5s
 
 text_sensor:
+  # Open lines as HA lists them ("C3, H1" or "none"), for the log.
+  - platform: homeassistant
+    id: open_lines
+    entity_id: sensor.irrigation_status
+    internal: true
+    on_value:
+      - logger.log:
+          format: "open lines: %s (%.1f GPM configured)"
+          args: ["x.c_str()", "id(lines_gpm).state"]
+          level: INFO
+
   - platform: template
     name: "Pump Status"
     id: pump_status

@@ -1,0 +1,79 @@
+{#- Pump Monitor irrigation lines (2026-12-14). One place for the line list
+    and the GPM math, used by the Irrigation Status / Irrigation Line Log
+    sensors and Irrigation Est Pressure. Repo copy: ha/irrigation.jinja.
+    Codes: A1-A4, B1-B3 (solenoids on pump-controller), C1-C4 (hand lines,
+    marked by input_boolean), H1-H4 home lawn, P1-P2 pump lawn. -#}
+
+{#- GPM per head: 5/32" Rainbird impact = 4.7 (the heads fit);
+    Falcon #12 tan = 75 GPM / 7 heads (A1, measured 10-04);
+    Falcon #10 grey = 75.5 GPM / 8 heads (A4, measured 10-04). -#}
+{%- set per_head = {'5/32 Rainbird': 4.7, 'Falcon #10': 9.4, 'Falcon #12': 10.7} -%}
+
+{%- macro line_key(code) -%}
+{%- set f = code[0] | upper -%}
+{%- if f == 'H' -%}home_lawn_zone_{{ code[1] }}
+{%- elif f == 'P' -%}pump_lawn_zone_{{ code[1] }}
+{%- else -%}field_{{ f | lower }}_line_{{ code[1] }}
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro line_entity(code) -%}
+{%- set f = code[0] | upper -%}
+{%- if f in ['A', 'B'] -%}switch.pump_controller_field_{{ f | lower }}_line_{{ code[1] }}
+{%- elif f == 'C' -%}input_boolean.field_c_line_{{ code[1] }}
+{%- elif f == 'H' -%}switch.home_controller_home_lawn_zone_{{ code[1] }}_manual
+{%- else -%}switch.pump_controller_pump_lawn_zone_{{ code[1] }}_manual
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Code from a line entity id ('' if it is not one). -#}
+{%- macro line_code(entity_id) -%}
+{%- set m = entity_id | regex_findall('field_([abc])_line_(\\d)$') -%}
+{%- set z = entity_id | regex_findall('(home|pump)_lawn_zone_(\\d)_manual$') -%}
+{%- if m -%}{{ m[0][0] | upper }}{{ m[0][1] }}
+{%- elif z -%}{{ z[0][0][0] | upper }}{{ z[0][1] }}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Configured GPM of a line: heads x per-head rate, or its GPM number
+    when the nozzle is "Total GPM" (lawn zones have no nozzle: GPM). -#}
+{%- macro line_gpm(code) -%}
+{%- set k = line_key(code) -%}
+{%- set n = states('input_select.' ~ k ~ '_nozzle') -%}
+{%- if n in per_head -%}{{ (per_head[n] * states('input_number.' ~ k ~ '_heads') | float(0)) | round(1) }}
+{%- else -%}{{ states('input_number.' ~ k ~ '_gpm') | float(0) | round(1) }}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- A line is open when its entity is on. A and B also count their old
+    input_boolean markers, so a hand-marked line still shows. -#}
+{%- macro line_open(code) -%}
+{%- set f = code[0] | upper -%}
+{{- is_state(line_entity(code), 'on') or (f in ['A', 'B'] and is_state('input_boolean.field_' ~ (f | lower) ~ '_line_' ~ code[1], 'on')) -}}
+{%- endmacro -%}
+
+{#- First line at or after the rotation pointer whose Status is Ready
+    ('' if none). The pointer's option order IS the rotation. -#}
+{%- macro next_ready(pointer) -%}
+{%- set order = state_attr(pointer, 'options') or [] -%}
+{%- set cur = states(pointer) -%}
+{%- set p = order.index(cur) if cur in order else 0 -%}
+{%- set rot = order[p:] + order[:p] -%}
+{%- set ns = namespace(n='') -%}
+{%- for c in rot if ns.n == '' and is_state('input_select.' ~ line_key(c) ~ '_status', 'Ready') -%}
+{%- set ns.n = c -%}
+{%- endfor -%}
+{{- ns.n -}}
+{%- endmacro -%}
+
+{#- The code after `code` in the pointer's rotation. -#}
+{%- macro after(pointer, code) -%}
+{%- set order = state_attr(pointer, 'options') or [] -%}
+{{- order[(order.index(code) + 1) % (order | length)] if code in order else (order[0] if order else '') -}}
+{%- endmacro -%}
+
+{#- Schedule weekday (0 = Mon): the day turns at the change time
+    (input_datetime.irrigation_change_time, 12-15; was a fixed 8 am). -#}
+{%- macro sched_day() -%}
+{{- (now() - timedelta(seconds=state_attr('input_datetime.irrigation_change_time', 'timestamp') | int(28800))).weekday() -}}
+{%- endmacro -%}

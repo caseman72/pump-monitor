@@ -1,0 +1,1364 @@
+---
+button_card_templates:
+  pm_tile:
+    show_name: false
+    show_icon: false
+    show_state: false
+    styles:
+      card:
+      - background: 'linear-gradient(145deg, #2a2a2a, #1a1a1a)'
+      - border-radius: 12px
+      - box-shadow: 0 2px 8px rgba(0,0,0,0.3)
+      - color: "#ddd"
+      - padding: 14px
+  pm_line:
+    show_name: false
+    show_state: false
+    show_icon: true
+    icon: mdi:sprinkler-variant
+    triggers_update:
+    - sensor.irrigation_status
+    - sensor.irrigation_line_log
+    - sensor.pump_monitor_pump_pressure
+    - input_select.irrigation_next_c_line
+    - input_boolean.irrigation_winter_mode
+    - input_number.home_lawn_skip_days
+    - input_number.pump_lawn_skip_days
+    styles:
+      card:
+      - background: 'linear-gradient(145deg, #2a2a2a, #1a1a1a)'
+      - border-radius: 12px
+      - box-shadow: 0 2px 8px rgba(0,0,0,0.3)
+      - color: "#ddd"
+      - padding: 10px 12px
+      - border: |-
+          [[[
+          const c = variables.code;
+          const st = states['sensor.irrigation_status'];
+          const a = (st && st.attributes) || {};
+          const run = (a.running || []).includes(c);
+          const winter = (states['input_boolean.irrigation_winter_mode'] || {}).state === 'on';   // no rotation in winter
+          const nxt = !winter && !run && a.next === c;
+          const pc = states['input_select.irrigation_next_c_line'];
+          const po = (pc && pc.attributes.options) || [];
+          const cur = !winter && c[0] === 'C' && !run && !nxt && po.length > 0 && po[(po.indexOf(pc.state) + po.length - 1) % po.length] === c;
+
+          return run || cur ? '2px solid #2196F3' : nxt ? '2px dashed #FF9800' : '2px solid transparent';
+          ]]]
+      grid:
+      - grid-template-areas: '"i n chip" "info info info"'
+      - grid-template-columns: 40px 1fr auto
+      - align-items: center
+      img_cell:
+      - justify-content: flex-start
+      - width: 40px
+      icon:
+      - width: 30px
+      - color: |-
+          [[[
+          const c = variables.code;
+          const st = states['sensor.irrigation_status'];
+          const a = (st && st.attributes) || {};
+          const run = (a.running || []).includes(c);
+          const winter = (states['input_boolean.irrigation_winter_mode'] || {}).state === 'on';   // no rotation in winter
+          const nxt = !winter && !run && a.next === c;
+          const pc = states['input_select.irrigation_next_c_line'];
+          const po = (pc && pc.attributes.options) || [];
+          const cur = !winter && c[0] === 'C' && !run && !nxt && po.length > 0 && po[(po.indexOf(pc.state) + po.length - 1) % po.length] === c;
+
+          return run || cur ? '#2196F3' : nxt ? '#FF9800' : '#777';
+          ]]]
+      - animation: |-
+          [[[
+          const c = variables.code;
+          const st = states['sensor.irrigation_status'];
+          const a = (st && st.attributes) || {};
+          const run = (a.running || []).includes(c);
+          const winter = (states['input_boolean.irrigation_winter_mode'] || {}).state === 'on';   // no rotation in winter
+          const nxt = !winter && !run && a.next === c;
+          const pc = states['input_select.irrigation_next_c_line'];
+          const po = (pc && pc.attributes.options) || [];
+          const cur = !winter && c[0] === 'C' && !run && !nxt && po.length > 0 && po[(po.indexOf(pc.state) + po.length - 1) % po.length] === c;
+
+          return run ? 'rotating 2s linear infinite' : 'none';
+          ]]]
+      custom_fields:
+        "n":
+        - justify-self: start
+        - text-align: left
+        chip:
+        - justify-self: end
+        - overflow: visible
+        - padding: 2px 0
+        - line-height: 18px
+        info:
+        - width: 100%
+    extra_styles: "@keyframes rotating { from { transform: rotate(0deg); } to { transform:
+      rotate(360deg); } }"
+    custom_fields:
+      "n": |
+        [[[
+          const c = variables.code, k = variables.key;
+          const g = n => states[n] ? states[n].state : '';
+          let sub;
+          if (c[0] === 'H' || c[0] === 'P') {
+            sub = parseFloat(g('input_number.' + k + '_gpm')).toFixed(1) + ' GPM';
+          } else {
+            const noz = g('input_select.' + k + '_nozzle');
+            const heads = parseFloat(g('input_number.' + k + '_heads'));
+            const short = {'5/32 Rainbird': '5/32', 'Falcon #10': '#10', 'Falcon #12': '#12'}[noz];
+            sub = short ? `${heads} × ${short}` : parseFloat(g('input_number.' + k + '_gpm')).toFixed(1) + ' GPM total';
+          }
+          return `<span style="font-size:17px;font-weight:bold;color:#eee;">${variables.label}</span>
+                  <span style="color:#888;font-size:12px;margin-left:6px;">${sub}</span>`;
+        ]]]
+      chip: |
+        [[[
+          const c = variables.code;
+        const st = states['sensor.irrigation_status'];
+        const a = (st && st.attributes) || {};
+        const run = (a.running || []).includes(c);
+        const winter = (states['input_boolean.irrigation_winter_mode'] || {}).state === 'on';   // no rotation in winter
+        const nxt = !winter && !run && a.next === c;
+        const pc = states['input_select.irrigation_next_c_line'];
+        const po = (pc && pc.attributes.options) || [];
+        const cur = !winter && c[0] === 'C' && !run && !nxt && po.length > 0 && po[(po.indexOf(pc.state) + po.length - 1) % po.length] === c;
+
+          const k = variables.key;
+          let s;
+          if (c[0] === 'H' || c[0] === 'P') {
+            const en = states[variables.status];
+            // No stored status for lawn zones: Enabled off (hard) wins, then the lawn's
+            // skip count (watering days; Reset Skip counts it down), else Ready.
+            const sk = parseInt((states[variables.skip] || {}).state) || 0;
+            s = en && en.state === 'off' ? 'Off' : sk > 0 ? 'Skip' : 'Ready';
+          } else {
+            s = states[variables.status] ? states[variables.status].state : 'Ready';
+          }
+          const col = {Ready: '#4CAF50', Skip: '#9E9E9E', Off: '#9E9E9E', Error: '#F44336'}[s] || '#999';
+          const tag = run ? `<span style="background:#2196F3;color:#fff;display:inline-block;line-height:14px;border-radius:8px;padding:2px 8px;font-size:11px;font-weight:bold;margin-right:4px;">RUNNING</span>`
+                    : nxt ? `<span style="background:#FF9800;color:#000;display:inline-block;line-height:14px;border-radius:8px;padding:2px 8px;font-size:11px;font-weight:bold;margin-right:4px;">NEXT</span>`
+                    : cur ? `<span style="border:1px solid #2196F3;color:#2196F3;display:inline-block;line-height:14px;border-radius:8px;padding:1px 8px;font-size:11px;font-weight:bold;margin-right:4px;">CURRENT</span>` : '';
+          return `${tag}<span style="border:1px solid ${col};color:${col};display:inline-block;line-height:14px;border-radius:8px;padding:1px 8px;font-size:11px;">${s === 'Error' ? 'ERROR' : s}</span>`;
+        ]]]
+      info: |
+        [[[
+          const c = variables.code;
+        const st = states['sensor.irrigation_status'];
+        const a = (st && st.attributes) || {};
+        const run = (a.running || []).includes(c);
+        const winter = (states['input_boolean.irrigation_winter_mode'] || {}).state === 'on';   // no rotation in winter
+        const nxt = !winter && !run && a.next === c;
+        const pc = states['input_select.irrigation_next_c_line'];
+        const po = (pc && pc.attributes.options) || [];
+        const cur = !winter && c[0] === 'C' && !run && !nxt && po.length > 0 && po[(po.indexOf(pc.state) + po.length - 1) % po.length] === c;
+
+          const log = states['sensor.irrigation_line_log'];
+          const L = ((log && log.attributes.lines) || {})[c] || {};
+          const cfg = (a.gpm || {})[c];
+          const fmtH = h => h >= 1 ? `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}m` : `${Math.round(h * 60)}m`;
+          const fmtG = g => g >= 100000 ? (g / 1000).toFixed(0) + 'k' : g >= 1000 ? (g / 1000).toFixed(1) + 'k' : Math.round(g).toString();
+          const lab = t => `<div style="color:#888;font-size:10px;">${t}</div>`;
+          const val = (v, col) => `<div style="color:${col || '#ddd'};font-size:14px;font-weight:bold;">${v}</div>`;
+          let c1, c2, c3;
+          if (run) {
+            const since = L.on ? new Date(L.on) : new Date(states[variables.line].last_changed);
+            const h = (Date.now() - since) / 3600000;
+            c1 = lab('Running') + val(fmtH(h), '#2196F3');
+            c2 = lab('Started') + val(since.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}));
+            c3 = lab('Est GPM') + val(cfg !== undefined ? cfg.toFixed(1) : '--', '#2196F3');
+          } else if (L.last) {
+            const d = new Date(L.last);
+            c1 = lab('Last run') + val(d.toLocaleDateString('en-US', {month: 'short', day: 'numeric'}));
+            c2 = lab('Time') + val(fmtH(L.h || 0));
+            c3 = lab(L.est ? 'GPM (est)' : 'GPM') + val(L.gpm ? L.gpm.toFixed(1) : (cfg !== undefined ? cfg.toFixed(1) : '--'));
+          } else {
+            c1 = lab('Last run') + val('—', '#666');
+            c2 = lab('Time') + val('—', '#666');
+            c3 = lab('Est GPM') + val(cfg !== undefined ? cfg.toFixed(1) : '--');
+          }
+          const yr = new Date().getFullYear();
+          const yh = L.yr === yr ? L.yh || 0 : 0, yg = L.yr === yr ? L.yg || 0 : 0;
+          const c4 = lab(yr + '') + val(yh ? `${fmtH(yh)}${yg ? ' · ' + fmtG(yg) + ' gal' : ''}` : '—', yh ? '#ddd' : '#666');
+          const rtc = variables.rtc && states[variables.rtc] ? `<div style="color:#888;font-size:11px;padding-top:4px;">RTC ~ ${(d => isNaN(d) ? states[variables.rtc].state : d.toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}))(new Date(states[variables.rtc].state))}</div>` : '';
+          return `<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1.4fr;text-align:center;padding-top:6px;margin-top:6px;border-top:1px solid #333;">
+            <div>${c1}</div><div>${c2}</div><div>${c3}</div><div>${c4}</div></div>${rtc}`;
+        ]]]
+  pm_button:
+    show_state: false
+    show_icon: true
+    section_mode: true
+    triggers_update:
+    - switch.pump_monitor_auto_lines
+    - input_boolean.irrigation_winter_mode
+    styles:
+      card:
+      - background: 'linear-gradient(145deg, #2a2a2a, #1a1a1a)'
+      - border-radius: 12px
+      - box-shadow: 0 2px 8px rgba(0,0,0,0.3)
+      - color: "#ddd"
+      - padding: 8px
+      - height: 100%
+      - border: "[[[ return variables.active ? '2px solid ' + variables.color : '2px
+          solid transparent'; ]]]"
+      - pointer-events: "[[[ return variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state
+          === 'on' ? 'none' : 'auto'; ]]]"
+      - opacity: "[[[ return variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state
+          === 'on' ? '0.45' : '1'; ]]]"
+      img_cell:
+      - height: 30px
+      icon:
+      - width: 26px
+      - height: 26px
+      - color: "[[[ return variables.active ? variables.color : '#777'; ]]]"
+      name:
+      - font-size: 13px
+      - font-weight: bold
+      - color: "[[[ return variables.active ? variables.color : '#bbb'; ]]]"
+views:
+- title: Pump Monitor
+  path: main
+  icon: mdi:water-pump
+  type: sections
+  max_columns: 4
+  sections:
+  - type: grid
+    column_span: 2
+    cards:
+    - type: heading
+      heading: Pump Monitor
+      heading_style: title
+      icon: mdi:water-pump
+    - type: custom:button-card
+      template: pm_tile
+      entity: sensor.pump_monitor_pump_status
+      triggers_update:
+      - sensor.pump_monitor_pump_status
+      - sensor.pump_monitor_pump_pressure
+      - binary_sensor.pump_monitor_pump_running
+      - input_boolean.irrigation_winter_mode
+      - switch.pump_controller_winter_lockout
+      - switch.pump_monitor_auto_lines
+      - sensor.irrigation_status
+      - input_select.irrigation_next_c_line
+      - sensor.pump_power_2
+      - sensor.pump_temp
+      - sensor.pump_monitor_field_flow
+      - binary_sensor.level_sensor_water_level_ok
+      styles:
+        grid:
+        - grid-template-areas: '"s"'
+        custom_fields:
+          s:
+          - width: 100%
+      custom_fields:
+        s: |
+          [[[
+            const s = id => states[id] ? states[id].state : 'unavailable';
+            const at = (id, k) => states[id] && states[id].attributes[k];
+            const ps = s('sensor.pump_monitor_pump_status');
+            const run = s('binary_sensor.pump_monitor_pump_running') === 'on';
+            const psi = parseFloat(s('sensor.pump_monitor_pump_pressure'));
+            const winter = s('input_boolean.irrigation_winter_mode') === 'on';
+            const auto = s('switch.pump_monitor_auto_lines') === 'on';
+            const psCol = /FAULT|SHUTDOWN|DEAD|ERROR/i.test(ps) ? '#F44336' : /PENDING/i.test(ps) ? '#FF9800' : run ? '#4CAF50' : '#999';
+            const running = (at('sensor.irrigation_status', 'running') || []);
+            const pc = states['input_select.irrigation_next_c_line'];
+            const po = (pc && pc.attributes.options) || [];
+            const curC = winter ? '' : po.length ? po[(po.indexOf(pc.state) + po.length - 1) % po.length] : '';
+            const next = winter ? 'none' : at('sensor.irrigation_status', 'next') || 'none';
+            const sched = at('sensor.irrigation_status', 'schedule') || '';
+            const est = at('sensor.irrigation_status', 'est_flow') || 0;
+            const kw = parseFloat(s('sensor.pump_power_2')) / 1000;
+            const temp = s('sensor.pump_temp');
+            const ff = parseFloat(s('sensor.pump_monitor_field_flow'));
+            const pond = s('binary_sensor.level_sensor_water_level_ok');
+            const lab = t => `<div style="color:#888;font-size:11px;margin-bottom:2px;">${t}</div>`;
+            const val = (v, col) => `<div style="color:${col};font-size:18px;font-weight:bold;">${v}</div>`;
+            const row = cells => `<div style="display:grid;grid-template-columns:repeat(${cells.length},1fr);text-align:center;padding:8px 0;border-top:1px solid #333;">${cells.map(x => `<div>${x}</div>`).join('')}</div>`;
+            const banner = winter ? `<div style="background:#0d47a1;color:#fff;border-radius:8px;padding:6px 10px;white-space:normal;margin-bottom:8px;text-align:center;font-weight:bold;">❄️ Winter mode — ${s('switch.pump_controller_winter_lockout') === 'on' ? 'lines locked out at the Pump Controller' : 'Pump Controller lockout is OFF'}</div>` : '';
+            return `${banner}
+              <div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:8px;">
+                <div style="color:${psCol};font-size:20px;font-weight:bold;text-align:left;">${ps}</div>
+                <div style="color:#eee;font-size:30px;font-weight:bold;">${isNaN(psi) ? '--' : psi.toFixed(1)}<span style="font-size:14px;color:#888;"> psi</span></div>
+              </div>
+              ${row([lab('Mode') + val(winter ? 'Winter' : auto ? 'Auto' : 'Manual', winter ? '#64B5F6' : auto ? '#4CAF50' : '#FF9800'),
+                     lab('Today') + val(sched.replace(/.*\((.*)\)/, '$1'), '#ddd'),
+                     lab('Est flow') + val(est ? est.toFixed(0) + ' GPM' : '—', '#ddd')])}
+              ${row([(running.length ? lab('Running') + val(running.join(', '), '#2196F3') : lab('Current (not running)') + val(curC || 'none', curC ? '#64B5F6' : '#666')),
+                     lab('Next') + val(next, next === 'none' ? '#666' : '#FF9800'),
+                     lab('Pond') + val(pond === 'on' ? 'OK' : pond === 'off' ? 'LOW' : 'offline', pond === 'on' ? '#4CAF50' : pond === 'off' ? '#F44336' : '#666')])}
+              ${row([lab('Pump power') + val(isNaN(kw) ? '--' : kw.toFixed(2) + ' kW', kw > 1 ? '#4CAF50' : '#999'),
+                     (winter ? lab('Pump house') + val(temp + '°F', parseFloat(temp) <= 40 ? '#2196F3' : '#4CAF50')
+                            : lab('Field flow') + val(isNaN(ff) ? '--' : ff.toFixed(0) + ' GPM', ff > 0 ? '#2196F3' : '#999')),
+                     lab('Pump') + val(run ? 'Running' : 'Stopped', run ? '#4CAF50' : '#999')])}`;
+          ]]]
+      tap_action:
+        action: none
+      grid_options:
+        columns: full
+        rows: auto
+    - type: custom:button-card
+      template: pm_button
+      name: Auto · A, B
+      icon: mdi:robot
+      variables:
+        active: "[[[ if (states['input_boolean.irrigation_winter_mode'].state ===
+          'on') return false; return states['switch.pump_monitor_auto_lines'].state
+          === 'on'; ]]]"
+        winter_lock: true
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: switch.turn_on
+        target:
+          entity_id: switch.pump_monitor_auto_lines
+        confirmation:
+          text: 'Switch to Auto? Pump running: close the Field C valve; once the pressure
+            rises, the next A/B line opens and the primary CV goes to 50 %. Pump stopped:
+            the next A/B line opens now.'
+      grid_options:
+        columns: 6
+        rows: 2
+    - type: custom:button-card
+      template: pm_button
+      name: Next A/B line
+      icon: mdi:skip-next-circle
+      variables:
+        active: "[[[ if (states['input_boolean.irrigation_winter_mode'].state ===
+          'on') return false; return false; ]]]"
+        winter_lock: true
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: script.irrigation_next_auto_line
+        confirmation:
+          text: Open the next Ready Field A/B line now and close the current one?
+      grid_options:
+        columns: 6
+        rows: 2
+    - type: custom:button-card
+      template: pm_button
+      name: Manual · C
+      icon: mdi:hand-back-right
+      variables:
+        active: "[[[ if (states['input_boolean.irrigation_winter_mode'].state ===
+          'on') return false; return states['switch.pump_monitor_auto_lines'].state
+          === 'off'; ]]]"
+        winter_lock: true
+        color: "#FF9800"
+      tap_action:
+        action: perform-action
+        perform_action: switch.turn_off
+        target:
+          entity_id: switch.pump_monitor_auto_lines
+        confirmation:
+          text: 'Switch to Manual? Pump running: open the next Field C valve; once
+            the pressure drops, the auto line closes and the CVs close. Pump stopped:
+            the auto line closes now and the next C line is marked.'
+      grid_options:
+        columns: 6
+        rows: 2
+    - type: custom:button-card
+      template: pm_button
+      name: C line swapped
+      icon: mdi:swap-horizontal
+      variables:
+        active: "[[[ if (states['input_boolean.irrigation_winter_mode'].state ===
+          'on') return false; return false; ]]]"
+        winter_lock: true
+        color: "#FF9800"
+      tap_action:
+        action: perform-action
+        perform_action: script.irrigation_start_c_line
+        confirmation:
+          text: Mark the next Field C line as running (for when the swap was not seen)?
+      grid_options:
+        columns: 6
+        rows: 2
+  - type: grid
+    column_span: 2
+    cards:
+    - type: heading
+      heading: Pump Pressure
+      heading_style: title
+      icon: mdi:chart-line
+    - type: history-graph
+      hours_to_show: 30
+      min_y_axis: -10
+      max_y_axis: 120
+      expand_legend: true
+      entities:
+      - entity: sensor.pump_monitor_pump_pressure
+        name: Pump
+      - entity: sensor.pump_monitor_est_pressure
+        name: Est
+      - entity: sensor.pump_monitor_est_pressure_delta
+        name: Delta
+      - entity: sensor.pump_monitor_pump_flow_psi
+        name: GPM
+      grid_options:
+        columns: full
+        rows: 7
+  - type: grid
+    cards:
+    - type: heading
+      heading: Field A
+      heading_style: title
+      icon: mdi:align-vertical-center
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.pump_controller_field_a_line_1
+      variables:
+        code: A1
+        key: field_a_line_1
+        line: switch.pump_controller_field_a_line_1
+        status: input_select.field_a_line_1_status
+        label: Line 1
+      tap_action:
+        action: more-info
+        entity: input_select.field_a_line_1_status
+      hold_action:
+        action: toggle
+        entity: switch.pump_controller_field_a_line_1
+        confirmation:
+          text: Open / close A1 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.pump_controller_field_a_line_2
+      variables:
+        code: A2
+        key: field_a_line_2
+        line: switch.pump_controller_field_a_line_2
+        status: input_select.field_a_line_2_status
+        label: Line 2
+      tap_action:
+        action: more-info
+        entity: input_select.field_a_line_2_status
+      hold_action:
+        action: toggle
+        entity: switch.pump_controller_field_a_line_2
+        confirmation:
+          text: Open / close A2 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.pump_controller_field_a_line_3
+      variables:
+        code: A3
+        key: field_a_line_3
+        line: switch.pump_controller_field_a_line_3
+        status: input_select.field_a_line_3_status
+        label: Line 3
+      tap_action:
+        action: more-info
+        entity: input_select.field_a_line_3_status
+      hold_action:
+        action: toggle
+        entity: switch.pump_controller_field_a_line_3
+        confirmation:
+          text: Open / close A3 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.pump_controller_field_a_line_4
+      variables:
+        code: A4
+        key: field_a_line_4
+        line: switch.pump_controller_field_a_line_4
+        status: input_select.field_a_line_4_status
+        label: Line 4
+      tap_action:
+        action: more-info
+        entity: input_select.field_a_line_4_status
+      hold_action:
+        action: toggle
+        entity: switch.pump_controller_field_a_line_4
+        confirmation:
+          text: Open / close A4 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+  - type: grid
+    cards:
+    - type: heading
+      heading: Field B
+      heading_style: title
+      icon: mdi:pig
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.pump_controller_field_b_line_1
+      variables:
+        code: B1
+        key: field_b_line_1
+        line: switch.pump_controller_field_b_line_1
+        status: input_select.field_b_line_1_status
+        label: Line 1
+      tap_action:
+        action: more-info
+        entity: input_select.field_b_line_1_status
+      hold_action:
+        action: toggle
+        entity: switch.pump_controller_field_b_line_1
+        confirmation:
+          text: Open / close B1 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.pump_controller_field_b_line_2
+      variables:
+        code: B2
+        key: field_b_line_2
+        line: switch.pump_controller_field_b_line_2
+        status: input_select.field_b_line_2_status
+        label: Line 2
+      tap_action:
+        action: more-info
+        entity: input_select.field_b_line_2_status
+      hold_action:
+        action: toggle
+        entity: switch.pump_controller_field_b_line_2
+        confirmation:
+          text: Open / close B2 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.pump_controller_field_b_line_3
+      variables:
+        code: B3
+        key: field_b_line_3
+        line: switch.pump_controller_field_b_line_3
+        status: input_select.field_b_line_3_status
+        label: Line 3
+      tap_action:
+        action: more-info
+        entity: input_select.field_b_line_3_status
+      hold_action:
+        action: toggle
+        entity: switch.pump_controller_field_b_line_3
+        confirmation:
+          text: Open / close B3 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+  - type: grid
+    cards:
+    - type: heading
+      heading: Field C
+      heading_style: title
+      icon: mdi:forest-outline
+    - type: custom:button-card
+      template: pm_line
+      entity: input_boolean.field_c_line_1
+      variables:
+        code: C1
+        key: field_c_line_1
+        line: input_boolean.field_c_line_1
+        status: input_select.field_c_line_1_status
+        label: Line 1
+      tap_action:
+        action: more-info
+        entity: input_select.field_c_line_1_status
+      hold_action:
+        action: toggle
+        entity: input_boolean.field_c_line_1
+        confirmation:
+          text: Mark C1 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: input_boolean.field_c_line_2
+      variables:
+        code: C2
+        key: field_c_line_2
+        line: input_boolean.field_c_line_2
+        status: input_select.field_c_line_2_status
+        label: Line 2
+      tap_action:
+        action: more-info
+        entity: input_select.field_c_line_2_status
+      hold_action:
+        action: toggle
+        entity: input_boolean.field_c_line_2
+        confirmation:
+          text: Mark C2 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: input_boolean.field_c_line_3
+      variables:
+        code: C3
+        key: field_c_line_3
+        line: input_boolean.field_c_line_3
+        status: input_select.field_c_line_3_status
+        label: Line 3
+      tap_action:
+        action: more-info
+        entity: input_select.field_c_line_3_status
+      hold_action:
+        action: toggle
+        entity: input_boolean.field_c_line_3
+        confirmation:
+          text: Mark C3 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: input_boolean.field_c_line_4
+      variables:
+        code: C4
+        key: field_c_line_4
+        line: input_boolean.field_c_line_4
+        status: input_select.field_c_line_4_status
+        label: Line 4
+      tap_action:
+        action: more-info
+        entity: input_select.field_c_line_4_status
+      hold_action:
+        action: toggle
+        entity: input_boolean.field_c_line_4
+        confirmation:
+          text: Mark C4 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+  - type: grid
+    cards:
+    - type: heading
+      heading: Totals & CVs
+      heading_style: title
+      icon: mdi:counter
+    - type: custom:button-card
+      template: pm_tile
+      entity: sensor.pump_cost_this_year
+      triggers_update:
+      - sensor.pump_monitor_field_water_this_year
+      - sensor.pump_power_pump_energy_this_year
+      - sensor.pump_cost_this_year
+      - input_number.electricity_rate
+      styles:
+        grid:
+        - grid-template-areas: '"s"'
+        custom_fields:
+          s:
+          - width: 100%
+      custom_fields:
+        s: |
+          [[[
+            const n = id => parseFloat(states[id] ? states[id].state : NaN);
+            const gal = n('sensor.pump_monitor_field_water_this_year');
+            const kwh = n('sensor.pump_power_pump_energy_this_year');
+            const usd = n('sensor.pump_cost_this_year');
+            const rate = n('input_number.electricity_rate');
+            const lab = t => `<div style="color:#888;font-size:11px;margin-bottom:2px;">${t}</div>`;
+            const val = (v, col) => `<div style="color:${col};font-size:18px;font-weight:bold;">${v}</div>`;
+            const sub = t => `<div style="color:#666;font-size:11px;">${t}</div>`;
+            return `<div style="color:#ccc;font-size:14px;text-align:center;margin-bottom:6px;">${new Date().getFullYear()} totals</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;padding:8px 0;border-top:1px solid #333;">
+                <div>${lab('Water to the dirt')}${val(isNaN(gal) ? '--' : (gal / 1e6).toFixed(2) + 'M gal', '#2196F3')}${sub(isNaN(gal) ? '' : (gal / 325851).toFixed(1) + ' acre-ft')}</div>
+                <div>${lab('Pump energy')}${val(isNaN(kwh) ? '--' : Math.round(kwh).toLocaleString() + ' kWh', '#FFC107')}${sub('Shelly')}</div>
+                <div>${lab('Electricity')}${val(isNaN(usd) ? '--' : '$' + usd.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}), '#4CAF50')}${sub('@ $' + rate.toFixed(3) + '/kWh')}</div>
+              </div>`;
+          ]]]
+      tap_action:
+        action: more-info
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_tile
+      entity: sensor.pump_monitor_recycle_flow
+      triggers_update:
+      - sensor.pump_monitor_cv1_position
+      - sensor.pump_monitor_cv2_position
+      - sensor.pump_monitor_cv1_recycle_flow
+      - sensor.pump_monitor_cv2_recycle_flow
+      - binary_sensor.pump_monitor_cv1_error
+      - binary_sensor.pump_monitor_cv2_error
+      - binary_sensor.pump_monitor_recycle_status
+      - sensor.pump_monitor_field_flow
+      styles:
+        grid:
+        - grid-template-areas: '"s"'
+        custom_fields:
+          s:
+          - width: 100%
+      custom_fields:
+        s: |
+          [[[
+            const s = id => states[id] ? states[id].state : 'unavailable';
+            const lab = t => `<div style="color:#888;font-size:11px;margin-bottom:2px;">${t}</div>`;
+            const val = (v, col) => `<div style="color:${col};font-size:18px;font-weight:bold;">${v}</div>`;
+            const cv = i => {
+              const pos = parseFloat(s(`sensor.pump_monitor_cv${i}_position`));
+              const flow = parseFloat(s(`sensor.pump_monitor_cv${i}_recycle_flow`));
+              const err = s(`binary_sensor.pump_monitor_cv${i}_error`) === 'on';
+              return lab(`CV${i}`) + val(isNaN(pos) ? '--' : pos.toFixed(0) + ' %', err ? '#F44336' : pos > 0 ? '#4CAF50' : '#999') +
+                `<div style="color:${err ? '#F44336' : '#666'};font-size:11px;">${err ? 'ERROR' : (isNaN(flow) ? '--' : flow.toFixed(1)) + ' GPM'}</div>`;
+            };
+            const rec = s('binary_sensor.pump_monitor_recycle_status');
+            const ff = parseFloat(s('sensor.pump_monitor_field_flow'));
+            return `<div style="color:#ccc;font-size:14px;text-align:center;margin-bottom:6px;">Recycle valves</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;padding:8px 0;border-top:1px solid #333;">
+                <div>${cv(1)}</div><div>${cv(2)}</div>
+                <div>${lab('Recycle')}${val(rec === 'on' ? 'Proven' : 'No flow', rec === 'on' ? '#4CAF50' : '#999')}<div style="color:#666;font-size:11px;">field ${isNaN(ff) ? '--' : ff.toFixed(0)} GPM</div></div>
+              </div>`;
+          ]]]
+      tap_action:
+        action: more-info
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: tile
+      entity: button.pump_monitor_cv1_reset
+      name: Reset CV1 error
+      color: red
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.pump_monitor_cv1_reset
+        confirmation:
+          text: Strainer cleaned? Reset the CV1 error.
+      hide_state: true
+      grid_options:
+        columns: 6
+        rows: 1
+      visibility:
+      - condition: state
+        entity: binary_sensor.pump_monitor_cv1_error
+        state: 'on'
+    - type: tile
+      entity: button.pump_monitor_cv2_reset
+      name: Reset CV2 error
+      color: red
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.pump_monitor_cv2_reset
+        confirmation:
+          text: Strainer cleaned? Reset the CV2 error.
+      hide_state: true
+      grid_options:
+        columns: 6
+        rows: 1
+      visibility:
+      - condition: state
+        entity: binary_sensor.pump_monitor_cv2_error
+        state: 'on'
+  - type: grid
+    cards:
+    - type: heading
+      heading: Home Lawn
+      heading_style: title
+      icon: mdi:grass
+      badges:
+      - type: entity
+        entity: input_number.home_lawn_skip_days
+        show_state: false
+        show_icon: true
+        icon: mdi:minus
+        tap_action:
+          action: perform-action
+          perform_action: input_number.decrement
+          target:
+            entity_id: input_number.home_lawn_skip_days
+          data: {}
+      - type: entity
+        entity: input_number.home_lawn_skip_days
+        show_state: true
+        show_icon: false
+      - type: entity
+        entity: input_number.home_lawn_skip_days
+        show_state: false
+        show_icon: true
+        icon: mdi:plus
+        tap_action:
+          action: perform-action
+          perform_action: input_number.increment
+          target:
+            entity_id: input_number.home_lawn_skip_days
+          data: {}
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.home_controller_home_lawn_zone_1_manual
+      variables:
+        code: H1
+        key: home_lawn_zone_1
+        line: switch.home_controller_home_lawn_zone_1_manual
+        status: switch.home_controller_home_lawn_zone_1_enabled
+        label: Zone 1
+        skip: input_number.home_lawn_skip_days
+        rtc: sensor.home_controller_rtc_zone_1
+      tap_action:
+        action: more-info
+        entity: switch.home_controller_home_lawn_zone_1_enabled
+      hold_action:
+        action: toggle
+        entity: switch.home_controller_home_lawn_zone_1_manual
+        confirmation:
+          text: Open / close H1 by hand? (Home Controller solenoids are live.)
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.home_controller_home_lawn_zone_2_manual
+      variables:
+        code: H2
+        key: home_lawn_zone_2
+        line: switch.home_controller_home_lawn_zone_2_manual
+        status: switch.home_controller_home_lawn_zone_2_enabled
+        label: Zone 2
+        skip: input_number.home_lawn_skip_days
+        rtc: sensor.home_controller_rtc_zone_2
+      tap_action:
+        action: more-info
+        entity: switch.home_controller_home_lawn_zone_2_enabled
+      hold_action:
+        action: toggle
+        entity: switch.home_controller_home_lawn_zone_2_manual
+        confirmation:
+          text: Open / close H2 by hand? (Home Controller solenoids are live.)
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.home_controller_home_lawn_zone_3_manual
+      variables:
+        code: H3
+        key: home_lawn_zone_3
+        line: switch.home_controller_home_lawn_zone_3_manual
+        status: switch.home_controller_home_lawn_zone_3_enabled
+        label: Zone 3
+        skip: input_number.home_lawn_skip_days
+        rtc: sensor.home_controller_rtc_zone_3
+      tap_action:
+        action: more-info
+        entity: switch.home_controller_home_lawn_zone_3_enabled
+      hold_action:
+        action: toggle
+        entity: switch.home_controller_home_lawn_zone_3_manual
+        confirmation:
+          text: Open / close H3 by hand? (Home Controller solenoids are live.)
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.home_controller_home_lawn_zone_4_manual
+      variables:
+        code: H4
+        key: home_lawn_zone_4
+        line: switch.home_controller_home_lawn_zone_4_manual
+        status: switch.home_controller_home_lawn_zone_4_enabled
+        label: Zone 4
+        skip: input_number.home_lawn_skip_days
+        rtc: sensor.home_controller_rtc_zone_4
+      tap_action:
+        action: more-info
+        entity: switch.home_controller_home_lawn_zone_4_enabled
+      hold_action:
+        action: toggle
+        entity: switch.home_controller_home_lawn_zone_4_manual
+        confirmation:
+          text: Open / close H4 by hand? (Home Controller solenoids are live.)
+      grid_options:
+        columns: 12
+        rows: auto
+  - type: grid
+    cards:
+    - type: heading
+      heading: Pump Lawn
+      heading_style: title
+      icon: mdi:pipe-valve
+      badges:
+      - type: entity
+        entity: input_number.pump_lawn_skip_days
+        show_state: false
+        show_icon: true
+        icon: mdi:minus
+        tap_action:
+          action: perform-action
+          perform_action: input_number.decrement
+          target:
+            entity_id: input_number.pump_lawn_skip_days
+          data: {}
+      - type: entity
+        entity: input_number.pump_lawn_skip_days
+        show_state: true
+        show_icon: false
+      - type: entity
+        entity: input_number.pump_lawn_skip_days
+        show_state: false
+        show_icon: true
+        icon: mdi:plus
+        tap_action:
+          action: perform-action
+          perform_action: input_number.increment
+          target:
+            entity_id: input_number.pump_lawn_skip_days
+          data: {}
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.pump_controller_pump_lawn_zone_1_manual
+      variables:
+        code: P1
+        key: pump_lawn_zone_1
+        line: switch.pump_controller_pump_lawn_zone_1_manual
+        status: switch.pump_controller_pump_lawn_zone_1_enabled
+        label: Zone 1
+        skip: input_number.pump_lawn_skip_days
+        rtc: sensor.pump_controller_rtc_zone_1
+      tap_action:
+        action: more-info
+        entity: switch.pump_controller_pump_lawn_zone_1_enabled
+      hold_action:
+        action: toggle
+        entity: switch.pump_controller_pump_lawn_zone_1_manual
+        confirmation:
+          text: Open / close P1 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+    - type: custom:button-card
+      template: pm_line
+      entity: switch.pump_controller_pump_lawn_zone_2_manual
+      variables:
+        code: P2
+        key: pump_lawn_zone_2
+        line: switch.pump_controller_pump_lawn_zone_2_manual
+        status: switch.pump_controller_pump_lawn_zone_2_enabled
+        label: Zone 2
+        skip: input_number.pump_lawn_skip_days
+        rtc: sensor.pump_controller_rtc_zone_2
+      tap_action:
+        action: more-info
+        entity: switch.pump_controller_pump_lawn_zone_2_enabled
+      hold_action:
+        action: toggle
+        entity: switch.pump_controller_pump_lawn_zone_2_manual
+        confirmation:
+          text: Open / close P2 by hand?
+      grid_options:
+        columns: 12
+        rows: auto
+- title: Setup
+  path: setup
+  icon: mdi:cog
+  type: sections
+  max_columns: 4
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Field A
+      heading_style: title
+      icon: mdi:cog
+    - type: entities
+      entities:
+      - type: section
+        label: A1
+      - entity: input_select.field_a_line_1_status
+        name: Status
+      - entity: input_select.field_a_line_1_nozzle
+        name: Nozzle
+      - entity: input_number.field_a_line_1_heads
+        name: Heads
+      - entity: input_number.field_a_line_1_gpm
+        name: GPM (if Total GPM)
+      - type: section
+        label: A2
+      - entity: input_select.field_a_line_2_status
+        name: Status
+      - entity: input_select.field_a_line_2_nozzle
+        name: Nozzle
+      - entity: input_number.field_a_line_2_heads
+        name: Heads
+      - entity: input_number.field_a_line_2_gpm
+        name: GPM (if Total GPM)
+      - type: section
+        label: A3
+      - entity: input_select.field_a_line_3_status
+        name: Status
+      - entity: input_select.field_a_line_3_nozzle
+        name: Nozzle
+      - entity: input_number.field_a_line_3_heads
+        name: Heads
+      - entity: input_number.field_a_line_3_gpm
+        name: GPM (if Total GPM)
+      - type: section
+        label: A4
+      - entity: input_select.field_a_line_4_status
+        name: Status
+      - entity: input_select.field_a_line_4_nozzle
+        name: Nozzle
+      - entity: input_number.field_a_line_4_heads
+        name: Heads
+      - entity: input_number.field_a_line_4_gpm
+        name: GPM (if Total GPM)
+      state_color: true
+  - type: grid
+    cards:
+    - type: heading
+      heading: Field B
+      heading_style: title
+      icon: mdi:cog
+    - type: entities
+      entities:
+      - type: section
+        label: B1
+      - entity: input_select.field_b_line_1_status
+        name: Status
+      - entity: input_select.field_b_line_1_nozzle
+        name: Nozzle
+      - entity: input_number.field_b_line_1_heads
+        name: Heads
+      - entity: input_number.field_b_line_1_gpm
+        name: GPM (if Total GPM)
+      - type: section
+        label: B2
+      - entity: input_select.field_b_line_2_status
+        name: Status
+      - entity: input_select.field_b_line_2_nozzle
+        name: Nozzle
+      - entity: input_number.field_b_line_2_heads
+        name: Heads
+      - entity: input_number.field_b_line_2_gpm
+        name: GPM (if Total GPM)
+      - type: section
+        label: B3
+      - entity: input_select.field_b_line_3_status
+        name: Status
+      - entity: input_select.field_b_line_3_nozzle
+        name: Nozzle
+      - entity: input_number.field_b_line_3_heads
+        name: Heads
+      - entity: input_number.field_b_line_3_gpm
+        name: GPM (if Total GPM)
+      state_color: true
+  - type: grid
+    cards:
+    - type: heading
+      heading: Field C
+      heading_style: title
+      icon: mdi:cog
+    - type: entities
+      entities:
+      - type: section
+        label: C1
+      - entity: input_select.field_c_line_1_status
+        name: Status
+      - entity: input_select.field_c_line_1_nozzle
+        name: Nozzle
+      - entity: input_number.field_c_line_1_heads
+        name: Heads
+      - entity: input_number.field_c_line_1_gpm
+        name: GPM (if Total GPM)
+      - type: section
+        label: C2
+      - entity: input_select.field_c_line_2_status
+        name: Status
+      - entity: input_select.field_c_line_2_nozzle
+        name: Nozzle
+      - entity: input_number.field_c_line_2_heads
+        name: Heads
+      - entity: input_number.field_c_line_2_gpm
+        name: GPM (if Total GPM)
+      - type: section
+        label: C3
+      - entity: input_select.field_c_line_3_status
+        name: Status
+      - entity: input_select.field_c_line_3_nozzle
+        name: Nozzle
+      - entity: input_number.field_c_line_3_heads
+        name: Heads
+      - entity: input_number.field_c_line_3_gpm
+        name: GPM (if Total GPM)
+      - type: section
+        label: C4
+      - entity: input_select.field_c_line_4_status
+        name: Status
+      - entity: input_select.field_c_line_4_nozzle
+        name: Nozzle
+      - entity: input_number.field_c_line_4_heads
+        name: Heads
+      - entity: input_number.field_c_line_4_gpm
+        name: GPM (if Total GPM)
+      state_color: true
+  - type: grid
+    cards:
+    - type: heading
+      heading: Lawns (GPM per zone)
+      heading_style: title
+      icon: mdi:grass
+    - type: entities
+      entities:
+      - entity: input_number.home_lawn_zone_1_gpm
+        name: Home Zone 1
+      - entity: input_number.home_lawn_zone_2_gpm
+        name: Home Zone 2
+      - entity: input_number.home_lawn_zone_3_gpm
+        name: Home Zone 3
+      - entity: input_number.home_lawn_zone_4_gpm
+        name: Home Zone 4
+      - entity: input_number.pump_lawn_zone_1_gpm
+        name: Pump Zone 1
+      - entity: input_number.pump_lawn_zone_2_gpm
+        name: Pump Zone 2
+  - type: grid
+    cards:
+    - type: heading
+      heading: Rotation & schedule
+      heading_style: title
+      icon: mdi:calendar-sync
+    - type: entities
+      entities:
+      - entity: input_datetime.irrigation_change_time
+        name: Change time (the day turns)
+      - entity: input_select.irrigation_next_c_line
+        name: Next C line (pointer)
+      - entity: input_select.irrigation_next_auto_line
+        name: Next A/B line (pointer)
+      - entity: input_number.field_a_run_hours
+        name: Field A run hours
+      - entity: input_number.field_b_run_hours
+        name: Field B run hours
+      - entity: input_number.electricity_rate
+        name: Electricity rate
+      - entity: input_boolean.irrigation_winter_mode
+        name: Winter mode
+      - entity: switch.pump_monitor_auto_lines
+        name: Auto Lines (Pump Monitor)
+    - type: markdown
+      content: |-
+        **Week:** Mon–Thu Field C by hand (Manual) · Fri–Sun Fields A, B on solenoids (Auto). At the change time ({{ today_at(states('input_datetime.irrigation_change_time')).strftime('%-I:%M %p') }}): Mon → Manual, Fri → Auto, Tue–Thu → swap reminder.
+
+        **Rotation** is the pointer's option order; Skip / Error lines are passed over. Tap a line tile for Ready / Skip / Error; hold it to open/close the line by hand.
+
+        **Wrong C line marked?** Press *C swapped* until the right line shows: with no swap dip since the run began, the run (time and water) moves with it.
+  - type: grid
+    cards:
+    - type: heading
+      heading: Automations
+      heading_style: title
+      icon: mdi:robot
+    - type: entities
+      state_color: true
+      entities:
+      - automation.irrigation_schedule_8_am
+      - automation.irrigation_mode_hand_over
+      - automation.irrigation_auto_line_timer
+      - automation.irrigation_auto_line_no_flow
+      - automation.irrigation_c_line_swap
+      - automation.irrigation_winter_mode
+      - automation.pump_monitor_alert
+      - automation.home_lawn_zones
+      - automation.pump_lawn_zones
+    - type: heading
+      heading: Recycle valves (hand set)
+      heading_style: title
+      icon: mdi:valve
+    - type: tile
+      entity: valve.pump_monitor_valve_1
+      name: CV1
+      tap_action:
+        action: none
+      grid_options:
+        columns: 12
+    - type: custom:button-card
+      template: pm_button
+      entity: valve.pump_monitor_valve_1
+      name: 0 %
+      show_icon: false
+      variables:
+        active: "[[[ return Math.round(entity.attributes.current_position) === 0;
+          ]]]"
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: valve.set_valve_position
+        target:
+          entity_id: valve.pump_monitor_valve_1
+        data:
+          position: 0
+        confirmation:
+          text: CV1 to 0 %? (only above 40 °F)
+      grid_options:
+        columns: 3
+        rows: 1
+    - type: custom:button-card
+      template: pm_button
+      entity: valve.pump_monitor_valve_1
+      name: 25 %
+      show_icon: false
+      variables:
+        active: "[[[ return Math.round(entity.attributes.current_position) === 25;
+          ]]]"
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: valve.set_valve_position
+        target:
+          entity_id: valve.pump_monitor_valve_1
+        data:
+          position: 25
+        confirmation:
+          text: CV1 to 25 %? (only above 40 °F)
+      grid_options:
+        columns: 3
+        rows: 1
+    - type: custom:button-card
+      template: pm_button
+      entity: valve.pump_monitor_valve_1
+      name: 50 %
+      show_icon: false
+      variables:
+        active: "[[[ return Math.round(entity.attributes.current_position) === 50;
+          ]]]"
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: valve.set_valve_position
+        target:
+          entity_id: valve.pump_monitor_valve_1
+        data:
+          position: 50
+        confirmation:
+          text: CV1 to 50 %? (only above 40 °F)
+      grid_options:
+        columns: 3
+        rows: 1
+    - type: custom:button-card
+      template: pm_button
+      entity: valve.pump_monitor_valve_1
+      name: 100 %
+      show_icon: false
+      variables:
+        active: "[[[ return Math.round(entity.attributes.current_position) === 100;
+          ]]]"
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: valve.set_valve_position
+        target:
+          entity_id: valve.pump_monitor_valve_1
+        data:
+          position: 100
+        confirmation:
+          text: CV1 to 100 %? (only above 40 °F)
+      grid_options:
+        columns: 3
+        rows: 1
+    - type: tile
+      entity: valve.pump_monitor_valve_2
+      name: CV2
+      tap_action:
+        action: none
+      grid_options:
+        columns: 12
+    - type: custom:button-card
+      template: pm_button
+      entity: valve.pump_monitor_valve_2
+      name: 0 %
+      show_icon: false
+      variables:
+        active: "[[[ return Math.round(entity.attributes.current_position) === 0;
+          ]]]"
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: valve.set_valve_position
+        target:
+          entity_id: valve.pump_monitor_valve_2
+        data:
+          position: 0
+        confirmation:
+          text: CV2 to 0 %? (only above 40 °F)
+      grid_options:
+        columns: 3
+        rows: 1
+    - type: custom:button-card
+      template: pm_button
+      entity: valve.pump_monitor_valve_2
+      name: 25 %
+      show_icon: false
+      variables:
+        active: "[[[ return Math.round(entity.attributes.current_position) === 25;
+          ]]]"
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: valve.set_valve_position
+        target:
+          entity_id: valve.pump_monitor_valve_2
+        data:
+          position: 25
+        confirmation:
+          text: CV2 to 25 %? (only above 40 °F)
+      grid_options:
+        columns: 3
+        rows: 1
+    - type: custom:button-card
+      template: pm_button
+      entity: valve.pump_monitor_valve_2
+      name: 50 %
+      show_icon: false
+      variables:
+        active: "[[[ return Math.round(entity.attributes.current_position) === 50;
+          ]]]"
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: valve.set_valve_position
+        target:
+          entity_id: valve.pump_monitor_valve_2
+        data:
+          position: 50
+        confirmation:
+          text: CV2 to 50 %? (only above 40 °F)
+      grid_options:
+        columns: 3
+        rows: 1
+    - type: custom:button-card
+      template: pm_button
+      entity: valve.pump_monitor_valve_2
+      name: 100 %
+      show_icon: false
+      variables:
+        active: "[[[ return Math.round(entity.attributes.current_position) === 100;
+          ]]]"
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: valve.set_valve_position
+        target:
+          entity_id: valve.pump_monitor_valve_2
+        data:
+          position: 100
+        confirmation:
+          text: CV2 to 100 %? (only above 40 °F)
+      grid_options:
+        columns: 3
+        rows: 1
+    - type: markdown
+      content: Move the CVs only above 40 °F (pump house {{ states('sensor.pump_temp')
+        }} °F now).
