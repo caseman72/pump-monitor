@@ -670,7 +670,7 @@ views:
             const sub = t => `<div style="color:#666;font-size:11px;">${t}</div>`;
             return `<div style="color:#ccc;font-size:14px;text-align:center;margin-bottom:6px;">${new Date().getFullYear()} totals</div>
               <div style="display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;padding:8px 0;border-top:1px solid #333;">
-                <div>${lab('Water to the dirt')}${val(isNaN(gal) ? '--' : (gal / 1e6).toFixed(2) + 'M gal', '#2196F3')}${sub(isNaN(gal) ? '' : (gal / 325851).toFixed(1) + ' acre-ft')}</div>
+                <div>${lab('Water to the dirt')}${val(isNaN(gal) ? '--' : (gal / 1e6).toFixed(2) + 'M gal', '#2196F3')}${sub('pump curve')}</div>
                 <div>${lab('Pump energy')}${val(isNaN(kwh) ? '--' : Math.round(kwh).toLocaleString() + ' kWh', '#FFC107')}${sub('Shelly')}</div>
                 <div>${lab('Electricity')}${val(isNaN(usd) ? '--' : '$' + usd.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}), '#4CAF50')}${sub('@ $' + rate.toFixed(3) + '/kWh')}</div>
               </div>`;

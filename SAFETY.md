@@ -148,7 +148,7 @@ What a drop means, by the pump curve:
 | C line | 10 psi (20 %) | ~+38 GPM ≈ a riser off (−9 psi **[measured 08-27]**) |
 | A line, ~53 psi | 5 psi | ~+30 GPM |
 
-One impact head ≈ 4.7 GPM ≈ 1 psi. A cracked Falcon elbow showed as flow
+One 5/32 impact head ≈ 5.2 GPM ≈ 1 psi (2026-12-15 fit on the one pump curve). A cracked Falcon elbow showed as flow
 cycling 76 ↔ 90 GPM **[measured 09-27]**. ~20 Field A heads are still on
 the old elbows and are expected to break (one found broken 12-08,
 blow-out suspected); the funny-pipe heads are not.
