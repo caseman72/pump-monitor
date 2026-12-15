@@ -74,8 +74,10 @@ substitutions:
   curve_k: "0.001165"
   # The fit only covers ~72-110 GPM; near shutoff it overshoots (it says
   # ~49 GPM at the real dead head, 58.3-58.8 psi on 10-09). At or above
-  # this, Field Flow reads 0 (Casey 12-15) so a dead head (10-08 19-22h)
-  # does not count phantom field water; the other way round, Est Pressure
+  # this, Field Flow reads 0 (Casey 12-15) so a dead head does not count
+  # phantom field water (idle on 25+25: 58.8 psi, 3.25 kW; B1 flushing to
+  # the ditch: 58.0 psi, 3.87 kW, 10-08 - under ~60 GPM the curve is only
+  # a rough guess); the other way round, Est Pressure
   # never reads above it (the curve says 61.3 with only recycle flowing,
   # the pump makes 58.3-58.8). Display and totals only.
   curve_zero_psi: "58.3"

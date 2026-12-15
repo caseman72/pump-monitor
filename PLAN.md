@@ -51,6 +51,19 @@ close Valve 1 and Valve 2 (each drives onto the seat with the homing
 margin and resets its counter to 0), then `Guard` ON — both drive back up
 to pulse 4 (25 %). Then check the two jets into the pond by eye.
 
+**First water 2027: what is still unproven (added 2026-12-15).** Each was
+built or changed over the winter and has not seen water:
+
+| # | Check | Expect |
+|---|---|---|
+| 1 | Idle on the CVs (no line open) | Field Flow 0 (zeroed at ≥ 58.3 psi); Est 58.3, Pump ~58.8 |
+| 2 | First C line | Est within ~0.5 psi of Pump (5.2 GPM/head fit on 432 C hours) |
+| 3 | First A line, CVs 25/25 | Est within ~1 psi (10-09 read +0.9: either the A rate or 25/25 > 4.6 GPM) |
+| 4 | First Field B line | B1–B3 table rates are copies of A; the tile turns amber if the run is > 10 % off. Set the real nozzle/heads |
+| 5 | CV meters | Bucket-calibrate K; then compare meter GPM with Recycle Flow (0.0923 per %) at 25/25 |
+| 6 | First C swap | Line log cuts the run at the pressure dip; C Swap Not Seen stays quiet |
+| 7 | First week of Line Health | No alerts on healthy lines (±6 psi for 20 min, swing > 8 GPM) |
+
 ## 1. What is wrong with the system today
 
 | # | Problem | Where it shows |
