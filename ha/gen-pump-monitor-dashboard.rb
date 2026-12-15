@@ -83,7 +83,10 @@ LINE_INFO = <<~JS
       const d = new Date(L.last);
       c1 = lab('Last run') + val(d.toLocaleDateString('en-US', {month: 'short', day: 'numeric'}));
       c2 = lab('Time') + val(fmtH(L.h || 0));
-      c3 = lab(L.est ? 'GPM (est)' : 'GPM') + val(L.gpm ? L.gpm.toFixed(1) : (cfg !== undefined ? cfg.toFixed(1) : '--'));
+      // Measured run > 10 % off the table GPM: amber, with the table number
+      // (Field B's real rate, a worn nozzle, a closed head).
+      const off = L.gpm && !L.est && cfg && Math.abs(L.gpm - cfg) / cfg > 0.1;
+      c3 = lab(L.est ? 'GPM (est)' : off ? `GPM (table ${cfg.toFixed(0)})` : 'GPM') + val(L.gpm ? L.gpm.toFixed(1) : (cfg !== undefined ? cfg.toFixed(1) : '--'), off ? '#FF9800' : undefined);
     } else {
       c1 = lab('Last run') + val('—', '#666');
       c2 = lab('Time') + val('—', '#666');
