@@ -402,14 +402,15 @@
   mode: single
 - id: '1797352987259'
   alias: Irrigation Line Health
-  description: >-
-    Heads-up only (never acts on the pump or lines). Pump Monitor's Est Pressure Delta (Est
-    - Pump) held at +6 psi or more for 20 min = more water going out than the open lines should
-    take (broken head/riser/elbow, or an extra line open); -6 or less = less (a marked line
-    closed or plugged, or the wrong line marked). Thresholds from the 2026 season: model error
-    sat at 3-5 psi for hours, the 9/28 cracked A-3 elbow pinned it at +10. Flow swing (max-min
-    Field Flow over 5 min) above 8 GPM for 6 min = the cracked-elbow cycle (Casey 9/27: healthy
-    lines stay within 2-4 GPM); 6 min lets a single line change pass.
+  description: 'Heads-up only (never acts on the pump or lines). Pump Monitor''s Est
+    Pressure Delta (Est - Pump) held at +6 psi or more for 20 min = more water going
+    out than the open lines should take (broken head/riser/elbow, or an extra line
+    open; with NO line marked open, usually a C hand line opened but not marked);
+    -6 or less = less (a marked line closed or plugged, or the wrong line marked).
+    Thresholds from the 2026 season: model error sat at 3-5 psi for hours, the 9/28
+    cracked A-3 elbow pinned it at +10. Flow swing (max-min Field Flow over 5 min)
+    above 8 GPM for 6 min = the cracked-elbow cycle (Casey 9/27: healthy lines stay
+    within 2-4 GPM); 6 min lets a single line change pass.'
   triggers:
   - trigger: numeric_state
     entity_id: sensor.pump_monitor_est_pressure_delta
@@ -441,11 +442,26 @@
     above: 1000
   actions:
   - variables:
-      open: "{{ states('sensor.irrigation_status') }}"
-      psi: >-
-        Pump {{ states('sensor.pump_monitor_pump_pressure') | float(0) | round(1) }} psi, expected
-        {{ states('sensor.pump_monitor_est_pressure') | float(0) | round(1) }}
+      open: '{{ states(''sensor.irrigation_status'') }}'
+      psi: Pump {{ states('sensor.pump_monitor_pump_pressure') | float(0) | round(1)
+        }} psi, expected {{ states('sensor.pump_monitor_est_pressure') | float(0)
+        | round(1) }}
   - choose:
+    - conditions:
+      - condition: trigger
+        id: low
+      - condition: state
+        entity_id: sensor.irrigation_status
+        state: none
+      sequence:
+      - action: ntfy.publish
+        target:
+          entity_id: notify.home_casey
+        data:
+          title: ⚠️ Water going out, no line marked open
+          message: '{{ psi }} for 20 min with no line marked open. A C hand line open
+            but not marked? Mark it on the Pump Monitor dashboard (Manual - C), or
+            look for a break. {{ now().strftime(''%-I:%M %p'') }}'
     - conditions:
       - condition: trigger
         id: low
@@ -454,10 +470,10 @@
         target:
           entity_id: notify.home_casey
         data:
-          title: "⚠️ Pressure low on {{ open }}"
-          message: >-
-            {{ psi }} for 20 min. More water going out than {{ open }} should take: broken head,
-            riser or elbow, or another line open. {{ now().strftime('%-I:%M %p') }}
+          title: ⚠️ Pressure low on {{ open }}
+          message: '{{ psi }} for 20 min. More water going out than {{ open }} should
+            take: broken head, riser or elbow, or another line open. {{ now().strftime(''%-I:%M
+            %p'') }}'
     - conditions:
       - condition: trigger
         id: high
@@ -466,10 +482,10 @@
         target:
           entity_id: notify.home_casey
         data:
-          title: "⚠️ Pressure high on {{ open }}"
-          message: >-
-            {{ psi }} for 20 min. Less water going out than {{ open }} should take: is it really
-            open (or the wrong C line marked), or plugged? {{ now().strftime('%-I:%M %p') }}
+          title: ⚠️ Pressure high on {{ open }}
+          message: '{{ psi }} for 20 min. Less water going out than {{ open }} should
+            take: is it really open (or the wrong C line marked), or plugged? {{ now().strftime(''%-I:%M
+            %p'') }}'
     - conditions:
       - condition: trigger
         id: swing
@@ -478,11 +494,12 @@
         target:
           entity_id: notify.home_casey
         data:
-          title: "⚠️ Flow cycling on {{ open }}"
-          message: >-
-            Field flow swinging {{ states('sensor.pump_monitor_field_flow_swing_5_min') }} GPM
-            within 5 min (healthy: 2-4). The cracked-elbow signature: walk {{ open }}. {{ now().strftime('%-I:%M
-            %p') }}
+          title: ⚠️ Flow cycling on {{ open if open != 'none' else 'an unmarked line'
+            }}
+          message: 'Field flow swinging {{ states(''sensor.pump_monitor_field_flow_swing_5_min'')
+            }} GPM within 5 min (healthy: 2-4). The cracked-elbow signature: walk
+            {{ open if open != ''none'' else ''the open line'' }}. {{ now().strftime(''%-I:%M
+            %p'') }}'
   mode: queued
   max: 3
 - id: '1797353004401'
