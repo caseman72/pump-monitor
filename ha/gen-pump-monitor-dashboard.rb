@@ -92,9 +92,8 @@ LINE_INFO = <<~JS
     const yr = new Date().getFullYear();
     const yh = L.yr === yr ? L.yh || 0 : 0, yg = L.yr === yr ? L.yg || 0 : 0;
     const c4 = lab(yr + '') + val(yh ? `${fmtH(yh)}${yg ? ' · ' + fmtG(yg) + ' gal' : ''}` : '—', yh ? '#ddd' : '#666');
-    const rtc = variables.rtc && states[variables.rtc] ? `<div style="color:#888;font-size:11px;padding-top:4px;">RTC ~ ${(d => isNaN(d) ? states[variables.rtc].state : d.toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}))(new Date(states[variables.rtc].state))}</div>` : '';
     return `<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1.4fr;text-align:center;padding-top:6px;margin-top:6px;border-top:1px solid #333;">
-      <div>${c1}</div><div>${c2}</div><div>${c3}</div><div>${c4}</div></div>${rtc}`;
+      <div>${c1}</div><div>${c2}</div><div>${c3}</div><div>${c4}</div></div>`;
   ]]]
 JS
 
@@ -158,8 +157,7 @@ def line_card(code)
     'variables' => {
       'code' => code, 'key' => key_for(code), 'line' => ent, 'status' => status,
       'label' => lawn ? "Zone #{n}" : "Line #{n}",
-      'skip' => lawn ? "input_number.#{f == 'H' ? 'home' : 'pump'}_lawn_skip_days" : nil,
-      'rtc' => lawn ? "sensor.#{f == 'H' ? 'home' : 'pump'}_controller_rtc_zone_#{n}" : nil
+      'skip' => lawn ? "input_number.#{f == 'H' ? 'home' : 'pump'}_lawn_skip_days" : nil
     }.compact,
     # tap: Ready / Skip / Error (lawn: zone Enabled). hold: open/close the line itself.
     'tap_action' => { 'action' => 'more-info', 'entity' => status },
@@ -434,7 +432,8 @@ automations_setup = {
     heading('Automations', 'mdi:robot'),
     { 'type' => 'entities', 'state_color' => true, 'entities' => %w[
       automation.irrigation_schedule_8_am automation.irrigation_mode_hand_over automation.irrigation_auto_line_timer
-      automation.irrigation_auto_line_no_flow automation.irrigation_c_line_swap automation.irrigation_winter_mode
+      automation.irrigation_auto_line_no_flow automation.irrigation_c_line_swap automation.irrigation_c_swap_not_seen
+      automation.irrigation_line_health automation.irrigation_winter_mode
       automation.pump_monitor_alert automation.home_lawn_zones automation.pump_lawn_zones
     ] },
     heading('Recycle valves (hand set)', 'mdi:valve'),

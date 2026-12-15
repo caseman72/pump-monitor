@@ -400,3 +400,130 @@
         target:
           entity_id: switch.pump_controller_winter_lockout
   mode: single
+- id: '1797352987259'
+  alias: Irrigation Line Health
+  description: >-
+    Heads-up only (never acts on the pump or lines). Pump Monitor's Est Pressure Delta (Est
+    - Pump) held at +6 psi or more for 20 min = more water going out than the open lines should
+    take (broken head/riser/elbow, or an extra line open); -6 or less = less (a marked line
+    closed or plugged, or the wrong line marked). Thresholds from the 2026 season: model error
+    sat at 3-5 psi for hours, the 9/28 cracked A-3 elbow pinned it at +10. Flow swing (max-min
+    Field Flow over 5 min) above 8 GPM for 6 min = the cracked-elbow cycle (Casey 9/27: healthy
+    lines stay within 2-4 GPM); 6 min lets a single line change pass.
+  triggers:
+  - trigger: numeric_state
+    entity_id: sensor.pump_monitor_est_pressure_delta
+    above: 6
+    for:
+      minutes: 20
+    id: low
+  - trigger: numeric_state
+    entity_id: sensor.pump_monitor_est_pressure_delta
+    below: -6
+    for:
+      minutes: 20
+    id: high
+  - trigger: numeric_state
+    entity_id: sensor.pump_monitor_field_flow_swing_5_min
+    above: 8
+    for:
+      minutes: 6
+    id: swing
+  conditions:
+  - condition: state
+    entity_id: input_boolean.irrigation_winter_mode
+    state: 'off'
+  - condition: state
+    entity_id: binary_sensor.pump_monitor_pump_running
+    state: 'on'
+  - condition: numeric_state
+    entity_id: sensor.pump_power_2
+    above: 1000
+  actions:
+  - variables:
+      open: "{{ states('sensor.irrigation_status') }}"
+      psi: >-
+        Pump {{ states('sensor.pump_monitor_pump_pressure') | float(0) | round(1) }} psi, expected
+        {{ states('sensor.pump_monitor_est_pressure') | float(0) | round(1) }}
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: low
+      sequence:
+      - action: ntfy.publish
+        target:
+          entity_id: notify.home_casey
+        data:
+          title: "⚠️ Pressure low on {{ open }}"
+          message: >-
+            {{ psi }} for 20 min. More water going out than {{ open }} should take: broken head,
+            riser or elbow, or another line open. {{ now().strftime('%-I:%M %p') }}
+    - conditions:
+      - condition: trigger
+        id: high
+      sequence:
+      - action: ntfy.publish
+        target:
+          entity_id: notify.home_casey
+        data:
+          title: "⚠️ Pressure high on {{ open }}"
+          message: >-
+            {{ psi }} for 20 min. Less water going out than {{ open }} should take: is it really
+            open (or the wrong C line marked), or plugged? {{ now().strftime('%-I:%M %p') }}
+    - conditions:
+      - condition: trigger
+        id: swing
+      sequence:
+      - action: ntfy.publish
+        target:
+          entity_id: notify.home_casey
+        data:
+          title: "⚠️ Flow cycling on {{ open }}"
+          message: >-
+            Field flow swinging {{ states('sensor.pump_monitor_field_flow_swing_5_min') }} GPM
+            within 5 min (healthy: 2-4). The cracked-elbow signature: walk {{ open }}. {{ now().strftime('%-I:%M
+            %p') }}
+  mode: queued
+  max: 3
+- id: '1797353004401'
+  alias: Irrigation C Swap Not Seen
+  description: >-
+    Tue-Thu, 2 h after the change time: if no Field C line was marked since (no swap dip, no
+    'C swapped' press), say so. Catches a swap someone did without a dip (close first, then
+    open) or one that never happened. Heads-up only.
+  triggers:
+  - trigger: time
+    at:
+      entity_id: input_datetime.irrigation_change_time
+      offset: 7200
+  conditions:
+  - condition: time
+    weekday:
+    - tue
+    - wed
+    - thu
+  - condition: state
+    entity_id: input_boolean.irrigation_winter_mode
+    state: 'off'
+  - condition: state
+    entity_id: switch.pump_monitor_auto_lines
+    state: 'off'
+  - condition: state
+    entity_id: binary_sensor.pump_monitor_pump_running
+    state: 'on'
+  - condition: template
+    value_template: >-
+      {{ expand('input_boolean.field_c_line_1', 'input_boolean.field_c_line_2', 'input_boolean.field_c_line_3',
+      'input_boolean.field_c_line_4') | selectattr('state', 'eq', 'on') | selectattr('last_changed',
+      'gt', now() - timedelta(minutes=125)) | list | count == 0 }}
+  actions:
+  - action: ntfy.publish
+    target:
+      entity_id: notify.home_casey
+    data:
+      title: "❓ Field C swap not seen"
+      message: >-
+        Nothing marked since {{ today_at(states('input_datetime.irrigation_change_time')).strftime('%-I:%M
+        %p') }}; still shows {{ states('sensor.irrigation_status') }}. If {{ state_attr('sensor.irrigation_status',
+        'next_c') }} is running, press 'C swapped' (the run moves with it). If not, swap now.
+  mode: single

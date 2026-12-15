@@ -109,6 +109,11 @@
       - trigger: event
         event_type: irrigation_line_log_reset
         id: reset
+    # A dip only counts with the pump really running: a Pump Monitor reboot
+    # (unavailable -> 0 psi) or a stop is not a swap.
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.id != 'dip' or (is_state('binary_sensor.pump_monitor_pump_running', 'on') and states('sensor.pump_power_2') | float(0) > 1000) }}"
     sensor:
       - name: "Irrigation Line Log"
         unique_id: irrigation_line_log

@@ -198,8 +198,8 @@ mechanical seat is further (seat-zero, pulse 0).
 | **Recycle Status** (problem: OK / Problem) | Problem = an open CV's meter shows < 1 GPM for 30 s with the pump running: the primary goes into **error** and the secondary opens to 50 %; once the secondary shows 30 s of flow it becomes primary, the failed one closes, and this is OK again. Secondary already in error (not reset) or it fails too: keep running on the field line; Pump Shutdown only on a dead head (≥ 57 psi for 5 s, retried every 2 min; a real dead head peaks at 58.3–58.8). Pump Status says which. Clears when the flow returns or the pump stops. ntfy: HA automation "Pump Monitor Alert" |
 | **Valve 1 / Valve 2** (valve) | move a CV by hand (slider = pulse counter / 16); floor applies |
 | **Pump Pressure** (psi), **Pressure Sensor Voltage** (V) | transducer |
-| **Field Flow / Recycle Flow** (GPM) | to the fields / to the pond |
-| **Est Pressure**, **Est Pressure Delta** (psi) | (2026-12-15, moved from HA) expected pressure = `est_p0 − est_k·Q²`, Q = open lines' GPM + recycle; Delta = Est − Pump, ±10. 0 with the pump off (pressure **and** Shelly > 1 kW); unknown without HA. The open lines come from HA's `sensor.irrigation_status` (one list: A/B, C hand lines, both lawns), imported live and logged ("open lines: …"). Display only, never a safety action |
+| **Field Flow / Recycle Flow** (GPM) | to the fields (pump curve − recycle; 0 unless pressure and the Shelly > 1 kW, and 0 at a dead head ≥ 58.3 psi) / to the pond. HA's Pump Flow GPM → Pump Water Total copies Field Flow |
+| **Est Pressure**, **Est Pressure Delta** (psi) | (2026-12-15, moved from HA) expected pressure = `curve_p0 − curve_k·Q²` (the same pump curve Field Flow uses, 61.3 − 0.001165·Q²), Q = open lines' GPM + recycle; Delta = Est − Pump, ±10. 0 with the pump off (pressure **and** Shelly > 1 kW); unknown without HA. The open lines come from HA's `sensor.irrigation_status` (one list: A/B, C hand lines, both lawns), imported live and logged ("open lines: …"). Display only, never a safety action |
 | **Pump Running** | pressure > 10 psi (5 s hysteresis) |
 | **Pump Status** (text) | Running – Auto Lines / manual lines, Stopped, STOPPING…, STOPPED by Pump Shutdown, STOP ABORTED / FAILED, SENSOR FAULT |
 | **Pump Shutdown Status** (problem: OK / Problem) | Problem = a shutdown aborted or did not take; back to OK when the pump is next seen stopped |
@@ -389,7 +389,8 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
   the per-line run log: gallons split by GPM share, C-swap correction),
   `irrigation-automations.yaml` (schedule at the Change Time setting,
   Manual/Auto hand-over, auto-line timer, no-flow → Error, C swap
-  detection, winter mode) and `irrigation-scripts.yaml` (next auto
+  detection, winter mode, Line Health and C Swap Not Seen alerts) and
+  `irrigation-scripts.yaml` (next auto
   line, start C line)
 - `testing-files/test-ao-relay.yaml` — bench rig and results (2026-12-05) for driving relay modules from the PLC's ANALOG OUT: why Field B needs High-trigger modules, the 49 % = 5 V level, the immediate flash write
 - `testing-files/pump-monitor-proof-of-concept.yaml` — single-valve bench-calibration rig this project grew

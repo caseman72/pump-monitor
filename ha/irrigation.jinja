@@ -4,10 +4,13 @@
     Codes: A1-A4, B1-B3 (solenoids on pump-controller), C1-C4 (hand lines,
     marked by input_boolean), H1-H4 home lawn, P1-P2 pump lawn. -#}
 
-{#- GPM per head: 5/32" Rainbird impact = 4.7 (the heads fit);
+{#- GPM per head: 5/32" Rainbird impact = 5.2 (12-15: fit on the one pump
+    curve, 61.3 - 0.001165 Q^2, to 432 steady C-line hours of 2026 with the
+    CVs closed (no recycle): best 5.19, 90 % of hours within 0.8 psi; was
+    4.7 on the retired 60.2 heads fit);
     Falcon #12 tan = 75 GPM / 7 heads (A1, measured 10-04);
     Falcon #10 grey = 75.5 GPM / 8 heads (A4, measured 10-04). -#}
-{%- set per_head = {'5/32 Rainbird': 4.7, 'Falcon #10': 9.4, 'Falcon #12': 10.7} -%}
+{%- set per_head = {'5/32 Rainbird': 5.2, 'Falcon #10': 9.4, 'Falcon #12': 10.7} -%}
 
 {%- macro line_key(code) -%}
 {%- set f = code[0] | upper -%}

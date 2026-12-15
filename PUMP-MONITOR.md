@@ -30,6 +30,11 @@ PID Kp 0.49200%
 
 
 We have helpers for GPM:
+
+> **2026-12-15:** `Pump Flow GPM` is now just `sensor.pump_monitor_field_flow`;
+> the one pump curve (61.3 − 0.001165·Q²) lives in Pump Monitor's firmware
+> (`curve_p0` / `curve_k`) and is used for Field Flow and Est Pressure. The
+> template below is history.
 ```
 {# Field flow = pump-curve flow − recycle.
    Pump curve fit 2026-08-25: P = 61.3 − 0.001165·Q²

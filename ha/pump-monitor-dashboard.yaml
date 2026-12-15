@@ -180,9 +180,8 @@ button_card_templates:
           const yr = new Date().getFullYear();
           const yh = L.yr === yr ? L.yh || 0 : 0, yg = L.yr === yr ? L.yg || 0 : 0;
           const c4 = lab(yr + '') + val(yh ? `${fmtH(yh)}${yg ? ' · ' + fmtG(yg) + ' gal' : ''}` : '—', yh ? '#ddd' : '#666');
-          const rtc = variables.rtc && states[variables.rtc] ? `<div style="color:#888;font-size:11px;padding-top:4px;">RTC ~ ${(d => isNaN(d) ? states[variables.rtc].state : d.toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}))(new Date(states[variables.rtc].state))}</div>` : '';
           return `<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1.4fr;text-align:center;padding-top:6px;margin-top:6px;border-top:1px solid #333;">
-            <div>${c1}</div><div>${c2}</div><div>${c3}</div><div>${c4}</div></div>${rtc}`;
+            <div>${c1}</div><div>${c2}</div><div>${c3}</div><div>${c4}</div></div>`;
         ]]]
   pm_button:
     show_state: false
@@ -806,7 +805,6 @@ views:
         status: switch.home_controller_home_lawn_zone_1_enabled
         label: Zone 1
         skip: input_number.home_lawn_skip_days
-        rtc: sensor.home_controller_rtc_zone_1
       tap_action:
         action: more-info
         entity: switch.home_controller_home_lawn_zone_1_enabled
@@ -828,7 +826,6 @@ views:
         status: switch.home_controller_home_lawn_zone_2_enabled
         label: Zone 2
         skip: input_number.home_lawn_skip_days
-        rtc: sensor.home_controller_rtc_zone_2
       tap_action:
         action: more-info
         entity: switch.home_controller_home_lawn_zone_2_enabled
@@ -850,7 +847,6 @@ views:
         status: switch.home_controller_home_lawn_zone_3_enabled
         label: Zone 3
         skip: input_number.home_lawn_skip_days
-        rtc: sensor.home_controller_rtc_zone_3
       tap_action:
         action: more-info
         entity: switch.home_controller_home_lawn_zone_3_enabled
@@ -872,7 +868,6 @@ views:
         status: switch.home_controller_home_lawn_zone_4_enabled
         label: Zone 4
         skip: input_number.home_lawn_skip_days
-        rtc: sensor.home_controller_rtc_zone_4
       tap_action:
         action: more-info
         entity: switch.home_controller_home_lawn_zone_4_enabled
@@ -927,7 +922,6 @@ views:
         status: switch.pump_controller_pump_lawn_zone_1_enabled
         label: Zone 1
         skip: input_number.pump_lawn_skip_days
-        rtc: sensor.pump_controller_rtc_zone_1
       tap_action:
         action: more-info
         entity: switch.pump_controller_pump_lawn_zone_1_enabled
@@ -949,7 +943,6 @@ views:
         status: switch.pump_controller_pump_lawn_zone_2_enabled
         label: Zone 2
         skip: input_number.pump_lawn_skip_days
-        rtc: sensor.pump_controller_rtc_zone_2
       tap_action:
         action: more-info
         entity: switch.pump_controller_pump_lawn_zone_2_enabled
@@ -1169,6 +1162,8 @@ views:
       - automation.irrigation_auto_line_timer
       - automation.irrigation_auto_line_no_flow
       - automation.irrigation_c_line_swap
+      - automation.irrigation_c_swap_not_seen
+      - automation.irrigation_line_health
       - automation.irrigation_winter_mode
       - automation.pump_monitor_alert
       - automation.home_lawn_zones
