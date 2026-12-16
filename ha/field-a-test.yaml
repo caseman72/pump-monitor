@@ -52,7 +52,7 @@ field_a_test:
           - valve.pump_monitor_valve_2
       data:
         position: 25
-    - delay: '00:00:10'
+    - delay: 10
     - repeat:
         for_each: "{{ order }}"
         sequence:
@@ -63,9 +63,11 @@ field_a_test:
           - action: switch.turn_on
             target:
               entity_id: "{{ line }}"
+            data: {}
           - action: switch.turn_off
             target:
               entity_id: "{{ lines | reject('eq', line) | list }}"
+            data: {}
           - delay:
               minutes: "{{ block }}"
     # End of the list: close everything, pump idles on the CVs.

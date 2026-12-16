@@ -57,7 +57,7 @@ pump_unload:
       then:
         # Stopped. Let the lines drain the pressure off, then release every
         # solenoid; nothing is left energized and nothing restarts.
-        - delay: '00:00:30'
+        - delay: 30
         - action: switch.turn_off
           target:
             entity_id: "{{ lines }}"

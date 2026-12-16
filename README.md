@@ -404,7 +404,8 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
   `irrigation-automations.yaml` (schedule at the Change Time setting,
   Manual/Auto hand-over, auto-line timer, no-flow → Error, C swap
   detection, winter mode, Line Health and C Swap Not Seen alerts, the
-  Home/Pump lawn zones and their Reset Skip) and
+  Home/Pump lawn zones and their Reset Skip, Pump Monitor Alert: ntfy on a
+  recycle problem, a CV error or a failed Pump Shutdown) and
   `irrigation-scripts.yaml` (next auto
   line, start C line)
 - `testing-files/test-ao-relay.yaml` — bench rig and results (2026-12-05) for driving relay modules from the PLC's ANALOG OUT: why Field B needs High-trigger modules, the 49 % = 5 V level, the immediate flash write
@@ -425,7 +426,8 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
   (`testing-files/bench-pump-monitor.yaml`, gitignored): renamed, unload
   pointed nowhere, Bench Fake Running / Fake High Pressure switches
 - `tools/ha-drift.rb` — read-only check that the `ha/` copies (automations
-  by id, scripts, irrigation.jinja, the templates block, the Pump Monitor
+  by id, scripts incl. Pump Unload and Field A Test, irrigation.jinja, the
+  templates block, the Pump Monitor
   dashboard) match what machone is running; prints each difference, exit 1
   if any. Run it before a commit that touches `ha/`
 - `tools/ha_pressure.py` — pulls Pump Pressure history from the HA recorder (read-only over ssh) and prints sustained plateaus, for logging line/zone pressures

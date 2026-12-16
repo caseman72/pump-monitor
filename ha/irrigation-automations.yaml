@@ -689,3 +689,50 @@
       entity_id: input_number.home_lawn_skip_days
     data: {}
   mode: single
+- id: '1797064921645'
+  alias: Pump Monitor Alert
+  description: 'ntfy when Pump Monitor reports a recycle problem (a CV flow meter
+    shows no flow: dead meter, blocked line) or a failed/aborted Pump Shutdown, and
+    again when it clears. The board acts on its own (other CV to 50 %, shutdown only
+    on a dead head); this only tells Casey. Real board on v3 since 2026-12-14 (bench
+    device deleted 12-15). from off/to on so an unavailable blip (reboot, flash) does
+    not alert. CV1/CV2 Error (12-12): that CV showed no flow and was closed once the
+    other proved flow - clean its strainer, then press CVn Reset (the OK alert comes
+    on Reset).'
+  triggers:
+  - trigger: state
+    entity_id:
+    - binary_sensor.pump_monitor_recycle_status
+    - binary_sensor.pump_monitor_pump_shutdown_status
+    - binary_sensor.pump_monitor_cv1_error
+    - binary_sensor.pump_monitor_cv2_error
+    from: 'off'
+    to: 'on'
+    id: problem
+  - trigger: state
+    entity_id:
+    - binary_sensor.pump_monitor_recycle_status
+    - binary_sensor.pump_monitor_pump_shutdown_status
+    - binary_sensor.pump_monitor_cv1_error
+    - binary_sensor.pump_monitor_cv2_error
+    from: 'on'
+    to: 'off'
+    id: cleared
+  actions:
+  - delay:
+      seconds: 3
+    note: 'Let Pump Status catch up: it is published on the board''s next 1 s tick.'
+  - variables:
+      what: '{{ ''CV1 strainer'' if ''cv1_error'' in trigger.entity_id else ''CV2
+        strainer'' if ''cv2_error'' in trigger.entity_id else ''Recycle'' if ''recycle''
+        in trigger.entity_id else ''Pump Shutdown'' }}'
+  - action: ntfy.publish
+    target:
+      entity_id: notify.home_casey
+    data:
+      title: '{{ ''⚠️ '' ~ what ~ '' problem'' if trigger.id == ''problem'' else ''✅
+        '' ~ what ~ '' OK'' }}'
+      message: '{{ states(''sensor.pump_monitor_pump_status'') }} — {{ states(''sensor.pump_monitor_pump_pressure'',
+        rounded=True) }} psi. {{ now().strftime(''%-I:%M %p'') }}'
+  mode: queued
+  max: 10

@@ -2,8 +2,9 @@
 # Read-only check that the repo's HA copies match what machone is running.
 #   ruby tools/ha-drift.rb            # host defaults to machone
 #   HA_HOST=otherhost ruby tools/ha-drift.rb
-# Compares: ha/irrigation-automations.yaml (by id) vs automations.yaml,
-# ha/irrigation-scripts.yaml (by key) vs scripts.yaml, ha/irrigation.jinja vs
+# Compares: ha/irrigation-automations.yaml (by id) vs automations.yaml, the
+# scripts in ha/irrigation-scripts.yaml, pump-unload.yaml and field-a-test.yaml
+# (by key) vs scripts.yaml, ha/irrigation.jinja vs
 # custom_templates/irrigation.jinja, ha/irrigation-templates.yaml (must appear
 # verbatim in configuration.yaml) and ha/pump-monitor-dashboard.yaml vs the
 # stored pump-monitor dashboard. Prints each difference; exit 1 if any.
@@ -49,7 +50,7 @@ load_yaml(local('ha/irrigation-automations.yaml')).each do |a|
 end
 
 live = load_yaml(remote('scripts.yaml'))
-load_yaml(local('ha/irrigation-scripts.yaml')).each do |k, s|
+%w[ha/irrigation-scripts.yaml ha/pump-unload.yaml ha/field-a-test.yaml].map { |f| load_yaml(local(f)) }.reduce(:merge).each do |k, s|
   if live.key?(k) then report.("script #{k}", diffs(s, live[k]).first(8))
   else problems << "script #{k}: not on #{HOST}"
   end
