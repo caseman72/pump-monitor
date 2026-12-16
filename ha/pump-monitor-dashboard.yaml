@@ -320,7 +320,7 @@ views:
             rises, the next A/B line opens and the primary CV goes to 50 %. Pump stopped:
             the next A/B line opens now.'
       grid_options:
-        columns: 6
+        columns: 5
         rows: 2
     - type: custom:button-card
       template: pm_button
@@ -337,8 +337,38 @@ views:
         confirmation:
           text: Open the next Ready Field A/B line now and close the current one?
       grid_options:
-        columns: 6
+        columns: 5
         rows: 2
+    - type: custom:button-card
+      template: pm_button
+      name: Swap primary CV
+      icon: mdi:swap-horizontal-circle
+      variables:
+        active: "[[[ if (states['input_boolean.irrigation_winter_mode'].state ===
+          'on') return false; return false; ]]]"
+        winter_lock: false
+        color: "#03A9F4"
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.pump_monitor_swap_primary_cv
+        confirmation:
+          text: 'Make the secondary CV the primary? Pump running: it opens and must
+            show 30 s of flow before the old primary closes.'
+      grid_options:
+        columns: 4
+        rows: 2
+      visibility:
+      - condition: state
+        entity: binary_sensor.pump_monitor_cv1_error
+        state: 'off'
+      - condition: state
+        entity: binary_sensor.pump_monitor_cv2_error
+        state: 'off'
+      - condition: state
+        entity: binary_sensor.pump_monitor_recycle_status
+        state: 'off'
     - type: custom:button-card
       template: pm_button
       name: Manual · C
@@ -359,7 +389,7 @@ views:
             the pressure drops, the auto line closes and the CVs close. Pump stopped:
             the auto line closes now and the next C line is marked.'
       grid_options:
-        columns: 6
+        columns: 5
         rows: 2
     - type: custom:button-card
       template: pm_button
@@ -376,7 +406,7 @@ views:
         confirmation:
           text: Mark the next Field C line as running (for when the swap was not seen)?
       grid_options:
-        columns: 6
+        columns: 5
         rows: 2
   - type: grid
     column_span: 2
@@ -695,6 +725,8 @@ views:
       - binary_sensor.pump_monitor_cv2_error
       - binary_sensor.pump_monitor_recycle_status
       - sensor.pump_monitor_field_flow
+      - sensor.pump_monitor_primary_cv
+      - binary_sensor.pump_monitor_pump_running
       styles:
         grid:
         - grid-template-areas: '"s"'
@@ -707,19 +739,39 @@ views:
             const s = id => states[id] ? states[id].state : 'unavailable';
             const lab = t => `<div style="color:#888;font-size:11px;margin-bottom:2px;">${t}</div>`;
             const val = (v, col) => `<div style="color:${col};font-size:18px;font-weight:bold;">${v}</div>`;
+            const sub = (t, col) => `<div style="color:${col || '#666'};font-size:11px;">${t}</div>`;
+            const run = s('binary_sensor.pump_monitor_pump_running') === 'on';
+            const prim = parseInt(s('sensor.pump_monitor_primary_cv'));
+            const flowing = [];
+            // Per CV: role (primary / secondary / ERROR), position, and what its meter
+            // says. A meter can only be judged with the pump running and the CV open
+            // >= 25 % (the board's recycle-proof rule: < 1 GPM for 30 s = error).
+            // Expected = 0.0923 GPM per % (bucket 10-01); a strainer filling up shows
+            // as the meter falling below it (meter K not calibrated until first water).
             const cv = i => {
               const pos = parseFloat(s(`sensor.pump_monitor_cv${i}_position`));
               const flow = parseFloat(s(`sensor.pump_monitor_cv${i}_recycle_flow`));
               const err = s(`binary_sensor.pump_monitor_cv${i}_error`) === 'on';
-              return lab(`CV${i}`) + val(isNaN(pos) ? '--' : pos.toFixed(0) + ' %', err ? '#F44336' : pos > 0 ? '#4CAF50' : '#999') +
-                `<div style="color:${err ? '#F44336' : '#666'};font-size:11px;">${err ? 'ERROR' : (isNaN(flow) ? '--' : flow.toFixed(1)) + ' GPM'}</div>`;
+              const role = err ? 'ERROR' : isNaN(prim) ? '' : prim === i ? 'primary' : 'secondary';
+              const open = pos >= 25;
+              let m;
+              if (err) m = sub(`clean strainer ${i}, then Reset`, '#F44336');
+              else if (!run) m = sub('meter idle (pump off)');
+              else if (!open) m = sub(isNaN(flow) ? 'closed' : `closed, ${flow.toFixed(1)} GPM`);
+              else if (flow >= 1) { flowing.push(i); m = sub(`${flow.toFixed(1)} of ${(0.0923 * pos).toFixed(1)} GPM`, '#4CAF50'); }
+              else m = sub(`no flow (${isNaN(flow) ? '--' : flow.toFixed(1)} GPM)`, '#FF9800');   // red only once the board calls it an error
+              return lab(`CV${i}${role ? ' · ' + role : ''}`) +
+                val(isNaN(pos) ? '--' : pos.toFixed(0) + ' %', err ? '#F44336' : pos > 0 ? '#4CAF50' : '#999') + m;
             };
-            const rec = s('binary_sensor.pump_monitor_recycle_status');
+            const c1 = cv(1), c2 = cv(2);
+            // Recycle Status is a problem sensor: on = NOT proven.
+            const bad = s('binary_sensor.pump_monitor_recycle_status') === 'on';
             const ff = parseFloat(s('sensor.pump_monitor_field_flow'));
+            const [rt, rc] = !run ? ['Pump off', '#999'] : bad ? ['NOT proven', '#F44336'] : flowing.length ? ['Proven', '#4CAF50'] : ['Checking', '#FF9800'];
             return `<div style="color:#ccc;font-size:14px;text-align:center;margin-bottom:6px;">Recycle valves</div>
               <div style="display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;padding:8px 0;border-top:1px solid #333;">
-                <div>${cv(1)}</div><div>${cv(2)}</div>
-                <div>${lab('Recycle')}${val(rec === 'on' ? 'Proven' : 'No flow', rec === 'on' ? '#4CAF50' : '#999')}<div style="color:#666;font-size:11px;">field ${isNaN(ff) ? '--' : ff.toFixed(0)} GPM</div></div>
+                <div>${c1}</div><div>${c2}</div>
+                <div>${lab('Recycle')}${val(rt, rc)}${sub('field ' + (isNaN(ff) ? '--' : ff.toFixed(0)) + ' GPM')}</div>
               </div>`;
           ]]]
       tap_action:
@@ -1171,6 +1223,8 @@ views:
       - automation.pump_monitor_alert
       - automation.home_lawn_zones
       - automation.pump_lawn_zones
+      - automation.home_lawn_zone_reset_skip
+      - automation.pump_lawn_zone_reset_skip
     - type: heading
       heading: Recycle valves (hand set)
       heading_style: title

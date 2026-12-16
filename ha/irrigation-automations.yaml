@@ -544,3 +544,106 @@
         %p') }}; still shows {{ states('sensor.irrigation_status') }}. If {{ state_attr('sensor.irrigation_status',
         'next_c') }} is running, press 'C swapped' (the run moves with it). If not, swap now.
   mode: single
+# Lawn zones (Home Controller / Pump Controller), exported 2026-12-15: Home on even days of the year, Pump on odd (sensor.lawn_day).
+- id: '1787705905585'
+  alias: Pump Lawn Zones
+  description: 'Pump lawn at 7 AM and 7 PM on Pump days (sensor.lawn_day: odd day
+    of the year; Home runs the even days), so Home/Pump alternate all season (Casey
+    12-15). Skipped while pump_lawn_skip_days > 0.'
+  triggers:
+  - at: 07:00:00
+    trigger: time
+  - at: '19:00:00'
+    trigger: time
+  conditions:
+  - condition: state
+    entity_id: sensor.lawn_day
+    state: Pump
+  - condition: switch.is_off
+    target:
+      entity_id: switch.pump_controller_pump_lawn_all_zones
+    options:
+      behavior: any
+      for: 00:00:00
+  - condition: numeric_state
+    entity_id: input_number.pump_lawn_skip_days
+    below: 1
+  actions:
+  - action: switch.turn_on
+    metadata: {}
+    target:
+      entity_id: switch.pump_controller_pump_lawn_all_zones
+    data: {}
+  mode: single
+- id: '1787941742895'
+  alias: Home Lawn Zones
+  description: 'Home lawn at 7 AM and 7 PM on Home days (sensor.lawn_day: even day
+    of the year; Pump runs the odd days), so Home/Pump alternate all season (Casey
+    12-15). Skipped while home_lawn_skip_days > 0.'
+  triggers:
+  - at: 07:00:00
+    trigger: time
+  - at: '19:00:00'
+    trigger: time
+  conditions:
+  - condition: state
+    entity_id: sensor.lawn_day
+    state: Home
+  - condition: switch.is_off
+    target:
+      entity_id: switch.home_controller_home_lawn_all_zones
+    options:
+      behavior: any
+      for: 00:00:00
+  - condition: numeric_state
+    entity_id: input_number.home_lawn_skip_days
+    below: 1
+  actions:
+  - action: switch.turn_on
+    metadata: {}
+    target:
+      entity_id: switch.home_controller_home_lawn_all_zones
+    data: {}
+  mode: single
+- id: '1788751918182'
+  alias: Pump Lawn Reset Skip
+  description: 'At 8 PM on a Pump day (sensor.lawn_day), count one skipped Pump lawn
+    day off pump_lawn_skip_days (Casey 12-15: same day rule as Pump Lawn Zones).'
+  triggers:
+  - trigger: time
+    at: '20:00:00'
+  conditions:
+  - condition: state
+    entity_id: sensor.lawn_day
+    state: Pump
+  - condition: numeric_state
+    entity_id: input_number.pump_lawn_skip_days
+    above: 0
+  actions:
+  - action: input_number.decrement
+    metadata: {}
+    target:
+      entity_id: input_number.pump_lawn_skip_days
+    data: {}
+  mode: single
+- id: '1788752071134'
+  alias: Home Lawn Zone Reset Skip
+  description: 'At 8 PM on a Home day (sensor.lawn_day), count one skipped Home lawn
+    day off home_lawn_skip_days (Casey 12-15: same day rule as Home Lawn Zones).'
+  triggers:
+  - trigger: time
+    at: '20:00:00'
+  conditions:
+  - condition: state
+    entity_id: sensor.lawn_day
+    state: Home
+  - condition: numeric_state
+    entity_id: input_number.home_lawn_skip_days
+    above: 0
+  actions:
+  - action: input_number.decrement
+    metadata: {}
+    target:
+      entity_id: input_number.home_lawn_skip_days
+    data: {}
+  mode: single

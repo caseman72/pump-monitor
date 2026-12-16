@@ -54,6 +54,14 @@
             {% from 'irrigation.jinja' import sched_day %}
             {% set sd = sched_day() | int %}
             {{ 'Manual (Field C)' if sd in [0, 1, 2, 3] else 'Auto (Fields A, B)' }}
+      # Whose lawn day it is (Casey 12-15): Home on even days of the year,
+      # Pump on odd - a strict Home/Pump alternation all season (the
+      # calendar date would give two odd days after every 31st). Used by
+      # the Home/Pump Lawn Zones and Reset Skip automations.
+      - name: "Lawn Day"
+        unique_id: lawn_day
+        icon: mdi:calendar-sync
+        state: "{{ 'Home' if (now().strftime('%j') | int) % 2 == 0 else 'Pump' }}"
 
   # Per-line run log v2 (2026-12-15): last run (start, end, hours,
   # gallons, avg GPM) and this year's hours/gallons per line.

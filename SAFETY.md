@@ -74,6 +74,14 @@ GPM, the same as 25 % + 25 % **[measured bucket 10-01]**. A strainer
   fails, so both CVs get used. An errored CV is never opened by the board;
   Casey cleans the strainer and presses **CVn Reset**, which makes it the
   secondary again **[bench-tested 12-12 with fake meter readings]**.
+- **Swap Primary CV (on demand) [decided 12-15]**: the same open, verify,
+  then close order, so the primary's strainer can be cleaned before it
+  fails. The secondary opens to 50 %; after 30 s of flow it becomes
+  primary and the old one closes (a clean secondary, no error). No flow →
+  the secondary goes into error and the primary stays. With the pump
+  stopped or Auto Lines OFF it only changes which CV is primary
+  **[simulator-tested 12-15; on the real board only with the pump off:
+  primary 1 → 2 → 1, CVs stayed 25/25]**.
 - **The secondary then shows no flow too, or is still in error (never
   reset) → both in error; keep running on the field line, alert;
   unload and stop only on a dead head [decided 12-11]**: a valid reading

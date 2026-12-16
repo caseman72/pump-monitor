@@ -85,6 +85,12 @@ We a helper for estimating pressure `sensor.pump_monitor_irrigation_est_pressure
 {{ 60.2 - 0.001265 * q * q }}
 ```
 
+> **2026-12-15: history.** `sensor.pump_monitor_irrigation_lines` / `_next` (built
+> on `input_text.irrigation_schedule`) are deleted; `sensor.irrigation_status`
+> (running / next / next_c / next_auto) replaced them, and "Irrigation C Line Swap"
+> replaced the automation below (left disabled). Templates kept in
+> `testing-files/deleted-ha-helpers-2026-12-15.md`.
+
 We have automations to see when lines are swapped `automation.irrigation_rotation_line_swap_detected`:
 
 ```

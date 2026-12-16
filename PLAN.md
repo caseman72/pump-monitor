@@ -60,7 +60,7 @@ built or changed over the winter and has not seen water:
 | 2 | First C line | Est within ~0.5 psi of Pump (5.2 GPM/head fit on 432 C hours) |
 | 3 | First A line, CVs 25/25 | Est within ~1 psi (10-09 read +0.9: either the A rate or 25/25 > 4.6 GPM) |
 | 4 | First Field B line | B1–B3 table rates are copies of A; the tile turns amber if the run is > 10 % off. Set the real nozzle/heads |
-| 5 | CV meters | Bucket-calibrate K; then compare meter GPM with Recycle Flow (0.0923 per %) at 25/25 |
+| 5 | CV meters | Bucket-calibrate K; then compare meter GPM with Recycle Flow (0.0923 per %) at 25/25. Then the Recycle tile's "x of 4.6 GPM" is real: pick an amber "strainer filling" level (e.g. < 70 % of expected) |
 | 6 | First C swap | Line log cuts the run at the pressure dip; C Swap Not Seen stays quiet |
 | 7 | First week of Line Health | No alerts on healthy lines (±6 psi for 20 min, swing > 8 GPM) |
 

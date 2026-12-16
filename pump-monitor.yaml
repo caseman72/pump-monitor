@@ -132,9 +132,10 @@ substitutions:
   # Auto Lines in effect: the switch, or still auto while manual is pending.
   auto_on: "(id(auto_lines).state || id(handoff) == 1)"
 
-  # The active CV, plus the standby while it is being checked.
-  guard_floor1: "(((${auto_on} || id(reflex_active)) && (id(active_cv) == 1 || id(recycle_state) == id(active_cv))) ? ${one_cv_pulse} : 0)"
-  guard_floor2: "(((${auto_on} || id(reflex_active)) && (id(active_cv) == 2 || id(recycle_state) == id(active_cv))) ? ${one_cv_pulse} : 0)"
+  # The active CV, plus the standby while it is being checked (a failed
+  # primary, or Swap Primary CV).
+  guard_floor1: "(((${auto_on} || id(reflex_active)) && (id(active_cv) == 1 || id(recycle_state) == id(active_cv) || id(swap_req))) ? ${one_cv_pulse} : 0)"
+  guard_floor2: "(((${auto_on} || id(reflex_active)) && (id(active_cv) == 2 || id(recycle_state) == id(active_cv) || id(swap_req))) ? ${one_cv_pulse} : 0)"
 
   # REFLEX: pressure at or above this for 3 s = no field flow -> valves to
   # the floor, Auto Lines ON or not. Every Field A line runs 52.8-53.3 psi;
@@ -350,6 +351,13 @@ globals:
     type: int
     restore_value: yes
     initial_value: '1'
+  # Swap Primary CV pressed with the pump running on the board's CVs: the
+  # secondary is open and being checked; once it shows flow it becomes
+  # primary and the old one closes (to clean its strainer). Not restored.
+  - id: swap_req
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   # CVs in ERROR (bit 0 = CV1, bit 1 = CV2): it failed to show flow. An
   # errored CV is never opened by the board (its strainer may be off for
   # cleaning) and is not a standby; only Casey's CVn Reset clears it.
@@ -652,6 +660,40 @@ button:
             id(auto_apply).execute();
           }
 
+  # Make the secondary the primary on demand, to clean the primary's
+  # strainer without waiting for it to fail (Casey 12-15). The same safe
+  # order as a failure: with the pump running on the board's CVs (Auto
+  # Lines ON or the reflex) the secondary opens to 50 % and only once it
+  # shows ${noflow_s} s of flow does it become primary and the old one
+  # close. No flow -> the secondary goes into ERROR, the primary stays.
+  # Pump stopped or Auto Lines OFF: nothing to prove - it just becomes
+  # primary; the valves move only if the board is managing them (Auto
+  # Lines ON), so a hand-set 25/25 in manual or winter stays put.
+  # Refused while a CV check runs or with the secondary in error.
+  - platform: template
+    name: "Swap Primary CV"
+    icon: "mdi:swap-horizontal"
+    on_press:
+      - lambda: |-
+          int a = id(active_cv), o = 3 - a;
+          if (id(stopping) || id(recycle_state) != 0 || id(swap_req)) {
+            ESP_LOGW("recycle", "Swap refused - a recycle check or shutdown is running");
+            return;
+          }
+          if (id(cv_error) & (1 << (o - 1))) {
+            ESP_LOGW("recycle", "Swap refused - CV%d is in error: clean strainer %d, then CV%d Reset", o, o, o);
+            return;
+          }
+          bool managed = ${auto_on} || id(reflex_active);
+          if (managed && id(pump_running).state) {
+            ESP_LOGW("recycle", "Swap: opening CV%d to check it before it becomes primary", o);
+            id(swap_req) = true;
+          } else {
+            ESP_LOGW("recycle", "Swap: CV%d is now primary (nothing to prove: %s)", o, id(pump_running).state ? "Auto Lines OFF" : "pump stopped");
+            id(active_cv) = o;
+          }
+          if (managed) id(auto_apply).execute();
+
   - platform: restart
     name: "Restart"
     icon: "mdi:restart"
@@ -791,13 +833,13 @@ script:
           if (id(stopping)) return;
           int t = ${auto_on} ? ${one_cv_pulse} : 0;
           // Closing for manual lines: nothing left to prove.
-          if (t == 0 && !id(reflex_active)) id(recycle_state) = 0;
+          if (t == 0 && !id(reflex_active)) { id(recycle_state) = 0; id(swap_req) = false; }
           // The active CV runs alone at 50 %; the other is the closed
           // standby, opened only while it is being checked. Not proven
           // (3): the other is left as it is - open if it was being
           // checked, closed if it was in error.
           int a = id(active_cv), rs = id(recycle_state);
-          int to = (rs == a) ? t : (rs == 3 && t) ? (a == 1 ? id(v2_pulse_target) : id(v1_pulse_target)) : 0;
+          int to = (rs == a || id(swap_req)) ? t : (rs == 3 && t) ? (a == 1 ? id(v2_pulse_target) : id(v1_pulse_target)) : 0;
           int t1 = (a == 1) ? t : to;
           int t2 = (a == 2) ? t : to;
           ESP_LOGI("auto", "Auto Lines %s - CVs to pulse %d / %d", id(auto_lines).state ? "ON" : (id(handoff) == 1 ? "OFF (manual pending)" : "OFF"), t1, t2);
@@ -1024,6 +1066,17 @@ sensor:
     icon: "mdi:valve"
     accuracy_decimals: 0
     update_interval: never
+  # Which CV is the PRIMARY (1 or 2; the other is the closed secondary).
+  # Only the recycle proof changes it (a failed primary). For the
+  # dashboard (Casey 12-15: "no idea which CV is primary").
+  - platform: template
+    name: "Primary CV"
+    icon: "mdi:valve-open"
+    accuracy_decimals: 0
+    lambda: 'return id(active_cv);'
+    update_interval: 2s
+    filters:
+      - delta: 0.5
 
   # Water to the fields: pump-curve flow (curve_p0 / curve_k, capped at
   # 150 GPM, the measured part ends near 110) minus recycle. Zero while
@@ -1305,6 +1358,9 @@ interval:
             int e = (id(cv_error) & 1) ? 1 : 2;
             snprintf(b, sizeof(b), " - CV%d primary; CV%d in error: clean strainer %d, then CV%d Reset", id(active_cv), e, e, e);
             st += b;
+          } else if (rs == 0 && id(swap_req)) {
+            snprintf(b, sizeof(b), " - SWAP: checking CV%d before it becomes primary", 3 - id(active_cv));
+            st += b;
           } else if (rs == 3) st += " - NO RECYCLE FLOW on either CV (running on field flow; shutdown on dead head)";
           set_status(st);
 
@@ -1330,6 +1386,11 @@ interval:
           if (!id(boot_done) || id(stopping)) { d1 = d2 = g1 = g2 = hd = 0; return; }
           if (!id(pump_running).state) {
             d1 = d2 = g1 = g2 = hd = 0; last_try = 0;
+            if (id(swap_req)) {
+              ESP_LOGW("recycle", "pump stopped - swap cancelled (press Swap Primary CV again)");
+              id(swap_req) = false;
+              id(auto_apply).execute();
+            }
             if (id(recycle_state) != 0) {
               ESP_LOGI("recycle", "pump stopped - recycle alert cleared");
               id(recycle_state) = 0;
@@ -1384,6 +1445,17 @@ interval:
                 id(recycle_state) = a;
                 id(auto_apply).execute();
               }
+              id(swap_req) = false;   // a real failure takes over the swap
+            } else if (id(swap_req) && gO >= N) {
+              ESP_LOGW("recycle", "Swap: CV%d proven - now primary; closing CV%d", o, a);
+              id(active_cv) = o;
+              id(swap_req) = false;
+              id(auto_apply).execute();
+            } else if (id(swap_req) && deadO) {
+              ESP_LOGE("recycle", "Swap: CV%d NO FLOW (%.2f GPM) - in error, CV%d stays primary (clean strainer %d, then CV%d Reset)", o, (o == 1) ? f1 : f2, a, o, o);
+              id(cv_error) |= eo;
+              id(swap_req) = false;
+              id(auto_apply).execute();
             }
           } else if (gO >= N) {
             ESP_LOGW("recycle", "CV%d proven - now primary; closing CV%d (clean strainer %d, then CV%d Reset)", o, a, a, a);
