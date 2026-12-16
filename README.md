@@ -313,6 +313,7 @@ cp secrets.example.h secrets.h   # then fill in values
 ./upload.sh home-controller.yaml # each config resolves its own board
 ./upload.sh pump-monitor.yaml 192.168.4.1   # explicit device (recovery)
 DRY_RUN=1 ./upload.sh pump-controller.yaml  # show the target, flash nothing
+CHECK=1 ./upload.sh pump-monitor.yaml     # validate the config only: no board, no secrets.h
 ```
 
 The config comes first and selects the board (`DEVICE_IP_<CONFIG>`), so

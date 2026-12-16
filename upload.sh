@@ -17,6 +17,8 @@
 # accepted as the 2nd arg for recovery (fallback hotspot 192.168.4.1).
 #
 # DRY_RUN=1 ./upload.sh <config> prints the resolved target and exits.
+# CHECK=1 ./upload.sh <config> only validates the config (no board, no
+# secrets.h needed).
 #
 # FLASHING RULE: NO ZONE RUNNING on any board, and not within a minute of
 # toggling a relay switch. Lawn zone relays are ALWAYS_OFF: an OTA reboot
@@ -42,6 +44,20 @@ if [[ -z "$CONFIG" || ! "$CONFIG" =~ \.ya?ml$ ]]; then
 fi
 if [[ ! -f "$SCRIPT_DIR/$CONFIG" ]]; then
     echo "Error: ${CONFIG} not found."
+    exit 1
+fi
+
+# CHECK=1: validate the config (esphome config) and stop. No board, no
+# secrets.h: placeholder credentials and a fixed dummy API key, so the output
+# holds nothing secret. Use it after any firmware edit, flash or not.
+if [[ -n "${CHECK:-}" ]]; then
+    cd "$SCRIPT_DIR"
+    if OUT=$(esphome -q -s api_key "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=" config "$CONFIG" 2>&1); then
+        echo "${CONFIG}: config OK"
+        exit 0
+    fi
+    echo "$OUT"
+    echo "${CONFIG}: config FAILED"
     exit 1
 fi
 
