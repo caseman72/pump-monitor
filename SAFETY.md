@@ -462,11 +462,10 @@ something.
 - Kept on purpose: Est Pressure (capped at 58.3) and Est Pressure Delta (Line
   Health reads it), the heads helpers (the line GPM math) and the
   `input_boolean.field_*` markers.
-- Still there, unused: `automation.auto_open_cv1` / `auto_close_cv1`. Both are
-  off, nothing references them, and Winter mode never turns them back on. On,
-  they would close CV1 whenever no A line is marked: that breaks the
-  primary-at-50 % recycle rule. Delete candidates (ask Casey). Also
-  `Pump Flow GPM` / `Pump Water Total` (unavailable, only the old Irrigation
+- Deleted 12-15 (Casey): `automation.auto_open_cv1` / `auto_close_cv1` (off and
+  unused; on, they would close CV1 whenever no A line is marked, breaking the
+  primary-at-50 % recycle rule). YAML in the deletions file above.
+- Still there, unused: `Pump Flow GPM` / `Pump Water Total` (unavailable, only the old Irrigation
   dashboard shows them), the `Pump Flow GPM in PSI` chart helper and
   `script.field_a_test`.
 - The old Irrigation dashboard (`dashboard-irrigation`, Casey's bubble cards)

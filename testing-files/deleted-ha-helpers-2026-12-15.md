@@ -94,3 +94,74 @@ Built on the deleted sensor.pump_monitor_irrigation_lines; replaced by Irrigatio
 
 Name "Irrigation Schedule", icon mdi:calendar-expand-horizontal, text, max 255.
 Last value: `C2,B2+B3|B1,C3,C1,B2+B3|B1,C3,C1,C4,C2,C3,C1,C4`
+
+## Also deleted 2026-12-15 (Casey): Auto Open CV1 / Auto Close CV1
+
+Both off, nothing referenced them, Winter mode never turned them on. On, they
+would close CV1 whenever no Field A line is marked, breaking the primary-CV-at-50 %
+recycle rule (Pump Monitor's Auto Lines owns the CVs now). Live YAML as deleted:
+
+```yaml
+- id: '1791053805827'
+  alias: Auto Open CV1
+  description: ''
+  triggers:
+  - trigger: switch.turned_on
+    target:
+      entity_id:
+      - input_boolean.field_a_line_1
+      - input_boolean.field_a_line_2
+      - input_boolean.field_a_line_3
+      - input_boolean.field_a_line_4
+    options:
+      behavior: each
+      for: 00:00:00
+  conditions:
+  - condition: valve.is_closed
+    target:
+      entity_id: valve.pump_monitor_valve_1
+    options:
+      behavior: any
+      for: 00:00:00
+  actions:
+  - action: valve.set_valve_position
+    metadata: {}
+    target:
+      entity_id: valve.pump_monitor_valve_1
+    data:
+      position: 25
+  mode: single
+- id: '1791054269122'
+  alias: Auto Close CV1
+  description: ''
+  triggers:
+  - trigger: switch.turned_off
+    target:
+      entity_id:
+      - input_boolean.field_a_line_1
+      - input_boolean.field_a_line_2
+      - input_boolean.field_a_line_3
+      - input_boolean.field_a_line_4
+    options:
+      behavior: each
+      for: 00:00:00
+  conditions:
+  - condition: state
+    entity_id:
+    - input_boolean.field_a_line_1
+    - input_boolean.field_a_line_2
+    - input_boolean.field_a_line_3
+    - input_boolean.field_a_line_4
+    state: 'off'
+  - condition: not
+    conditions:
+    - condition: state
+      entity_id: valve.pump_monitor_valve_1
+      state: closed
+  actions:
+  - action: valve.close_valve
+    metadata: {}
+    target:
+      entity_id: valve.pump_monitor_valve_1
+  mode: single
+```
