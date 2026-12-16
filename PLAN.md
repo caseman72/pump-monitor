@@ -69,7 +69,7 @@ built or changed over the winter and has not seen water:
 | # | Problem | Where it shows |
 |---|---|---|
 | 1 | Logic is spread over three places and only one is in git | Firmware (valves, ICE, PID); 9 HA template helpers + 30 input helpers in `.storage`; 8 HA automations |
-| 2 | The dead-head protection for Field A is an HA automation | `Auto Open CV1` needs HA + Wi-Fi + both nodes alive, and it keys on the dashboard booleans (`input_boolean.field_a_line_N`), not on the solenoid relays. 10-04: A1 ran from 08:00 and CV1 opened at 10:46, when the boolean was remembered **[measured, automation trace]** |
+| 2 | The dead-head protection for Field A is an HA automation | `Auto Open CV1` needs HA + Wi-Fi + both nodes alive, and it keys on the dashboard booleans (`input_boolean.field_a_line_N`), not on the solenoid relays. 10-04: A1 ran from 08:00 and CV1 opened at 10:46, when the boolean was remembered **[measured, automation trace]**. (Auto Open/Close CV1 deleted 2026-12-15; v3 firmware guards the CVs.) |
 | 3 | The PID and the safety opening fight | PID drives CV2 to 0 whenever pressure is under setpoint, so CV2 cannot be both "always 25 %" and "on the loop" |
 | 4 | ICE means three different things in the docs | Trip value appears as 58, 60, 65 and 95; "not wired, maybe ever" vs "will be wired"; YAML comment recommends NC while TODO §2 decided NO |
 | 5 | The same constants live in several places | Two pump-curve fits, 4.7 vs 4.9 GPM/head, the 0.0923 recycle fit, head counts — in HA templates, TODO, fields.md |
@@ -584,6 +584,7 @@ collect the numbers the firmware will be built on over the winter:
 
 - `ha/pump-unload.yaml` — the unload button (section 15)
 - `ha/field-a-test.yaml` — the 3-1-3-2-4-1-4-2 cycle with the CVs at 25 %
+  (script deleted 2026-12-16; copy in `testing-files/deleted-ha-helpers-2026-12-15.md`)
 
 Both were drafts the night before (not deployed, never run); both ran on 10-09.
 

@@ -193,6 +193,9 @@ button_card_templates:
     triggers_update:
     - switch.pump_monitor_auto_lines
     - input_boolean.irrigation_winter_mode
+    - binary_sensor.pump_monitor_cv1_error
+    - binary_sensor.pump_monitor_cv2_error
+    - binary_sensor.pump_monitor_recycle_status
     styles:
       card:
       - background: 'linear-gradient(145deg, #2a2a2a, #1a1a1a)'
@@ -203,10 +206,15 @@ button_card_templates:
       - height: 100%
       - border: "[[[ return variables.active ? '2px solid ' + variables.color : '2px
           solid transparent'; ]]]"
-      - pointer-events: "[[[ return variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state
+      - pointer-events: "[[[ const b = variables.block_on && (states[variables.block_on]
+          || {}).state !== 'off'; return b || variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state
           === 'on' ? 'none' : 'auto'; ]]]"
-      - opacity: "[[[ return variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state
+      - opacity: "[[[ const b = variables.block_on && (states[variables.block_on]
+          || {}).state !== 'off'; return b || variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state
           === 'on' ? '0.45' : '1'; ]]]"
+      - transform: "[[[ if (!variables.center) return 'none'; return variables.center
+          === 'row2' ? 'translateX(calc(50% + 4px))' : 'translateX(calc((var(--column-span,
+          1) - 1) * (50% + 4px)))'; ]]]"
       img_cell:
       - height: 30px
       icon:
@@ -216,6 +224,8 @@ button_card_templates:
       name:
       - font-size: 13px
       - font-weight: bold
+      - white-space: normal
+      - line-height: '1.2'
       - color: "[[[ return variables.active ? variables.color : '#bbb'; ]]]"
 views:
 - title: Pump Monitor
@@ -309,6 +319,7 @@ views:
           'on') return false; return states['switch.pump_monitor_auto_lines'].state
           === 'on'; ]]]"
         winter_lock: true
+        center: true
         color: "#4CAF50"
       tap_action:
         action: perform-action
@@ -320,7 +331,7 @@ views:
             rises, the next A/B line opens and the primary CV goes to 50 %. Pump stopped:
             the next A/B line opens now.'
       grid_options:
-        columns: 5
+        columns: 4
         rows: 2
     - type: custom:button-card
       template: pm_button
@@ -330,6 +341,7 @@ views:
         active: "[[[ if (states['input_boolean.irrigation_winter_mode'].state ===
           'on') return false; return false; ]]]"
         winter_lock: true
+        center: true
         color: "#4CAF50"
       tap_action:
         action: perform-action
@@ -337,7 +349,7 @@ views:
         confirmation:
           text: Open the next Ready Field A/B line now and close the current one?
       grid_options:
-        columns: 5
+        columns: 4
         rows: 2
     - type: custom:button-card
       template: pm_button
@@ -347,7 +359,9 @@ views:
         active: "[[[ if (states['input_boolean.irrigation_winter_mode'].state ===
           'on') return false; return false; ]]]"
         winter_lock: false
+        center: true
         color: "#03A9F4"
+        block_on: binary_sensor.pump_monitor_recycle_status
       tap_action:
         action: perform-action
         perform_action: button.press
@@ -366,9 +380,55 @@ views:
       - condition: state
         entity: binary_sensor.pump_monitor_cv2_error
         state: 'off'
+    - type: custom:button-card
+      template: pm_button
+      name: Reset CV1 error
+      icon: mdi:filter-check
+      variables:
+        active: "[[[ return true; ]]]"
+        winter_lock: false
+        center: true
+        color: "#F44336"
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.pump_monitor_cv1_reset
+        confirmation:
+          text: Strainer cleaned? Reset the CV1 error.
+      grid_options:
+        columns: 4
+        rows: 2
+      visibility:
       - condition: state
-        entity: binary_sensor.pump_monitor_recycle_status
+        entity: binary_sensor.pump_monitor_cv1_error
+        state: 'on'
+    - type: custom:button-card
+      template: pm_button
+      name: Reset CV2 error
+      icon: mdi:filter-check
+      variables:
+        active: "[[[ return true; ]]]"
+        winter_lock: false
+        center: true
+        color: "#F44336"
+      tap_action:
+        action: perform-action
+        perform_action: button.press
+        target:
+          entity_id: button.pump_monitor_cv2_reset
+        confirmation:
+          text: Strainer cleaned? Reset the CV2 error.
+      grid_options:
+        columns: 4
+        rows: 2
+      visibility:
+      - condition: state
+        entity: binary_sensor.pump_monitor_cv1_error
         state: 'off'
+      - condition: state
+        entity: binary_sensor.pump_monitor_cv2_error
+        state: 'on'
     - type: custom:button-card
       template: pm_button
       name: Manual · C
@@ -378,6 +438,7 @@ views:
           'on') return false; return states['switch.pump_monitor_auto_lines'].state
           === 'off'; ]]]"
         winter_lock: true
+        center: row2
         color: "#FF9800"
       tap_action:
         action: perform-action
@@ -389,7 +450,7 @@ views:
             the pressure drops, the auto line closes and the CVs close. Pump stopped:
             the auto line closes now and the next C line is marked.'
       grid_options:
-        columns: 5
+        columns: 4
         rows: 2
     - type: custom:button-card
       template: pm_button
@@ -399,6 +460,7 @@ views:
         active: "[[[ if (states['input_boolean.irrigation_winter_mode'].state ===
           'on') return false; return false; ]]]"
         winter_lock: true
+        center: row2
         color: "#FF9800"
       tap_action:
         action: perform-action
@@ -406,7 +468,7 @@ views:
         confirmation:
           text: Mark the next Field C line as running (for when the swap was not seen)?
       grid_options:
-        columns: 5
+        columns: 4
         rows: 2
   - type: grid
     column_span: 2
@@ -760,7 +822,9 @@ views:
             const s = id => states[id] ? states[id].state : 'unavailable';
             const lab = t => `<div style="color:#888;font-size:11px;margin-bottom:2px;">${t}</div>`;
             const val = (v, col) => `<div style="color:${col};font-size:18px;font-weight:bold;">${v}</div>`;
-            const sub = (t, col) => `<div style="color:${col || '#666'};font-size:11px;">${t}</div>`;
+            // white-space:normal: with both CVs in error the two "clean strainer"
+            // hints ran into each other on one line (12-16); now each wraps in its column.
+            const sub = (t, col) => `<div style="color:${col || '#666'};font-size:11px;white-space:normal;">${t}</div>`;
             const run = s('binary_sensor.pump_monitor_pump_running') === 'on';
             const prim = parseInt(s('sensor.pump_monitor_primary_cv'));
             const flowing = [];

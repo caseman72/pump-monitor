@@ -465,10 +465,13 @@ something.
 - Deleted 12-15 (Casey): `automation.auto_open_cv1` / `auto_close_cv1` (off and
   unused; on, they would close CV1 whenever no A line is marked, breaking the
   primary-at-50 % recycle rule). YAML in the deletions file above.
-- Still there, unused: `Pump Flow GPM` / `Pump Water Total` (unavailable; no
-  dashboard shows them since the old Irrigation dashboard went) and
-  `script.field_a_test`. `Pump Flow GPM in PSI` stays: it is the GPM line on
-  Pump Monitor's in-season chart.
+- Kept, in use (corrected 12-16; earlier listed as unused): `Pump Flow GPM` →
+  `Pump Water Total` → `Field Water This Year`, which the line log reads.
+  `Pump Flow GPM in PSI` stays too: it is the GPM line on Pump Monitor's
+  in-season chart.
+- Deleted 12-16 (Casey): `script.field_a_test`, the 10-09 one-off. It drove
+  the Field A valves from HA with the CVs at 25 %, outside v3's primary-at-50 %
+  recycle rule. Copy in the deletions file above.
 - Deleted 12-15 (Casey): the old Irrigation dashboard (`dashboard-irrigation`,
   Casey's bubble cards). Its Field B buttons still flipped the old
   `input_boolean.field_b_line_*` markers (B1-B3 are Pump Controller valves

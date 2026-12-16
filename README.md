@@ -383,7 +383,8 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
 - `home-controller.yaml` — the 4 house lawn zones, same Auto/Hand model and totals
 - `docs/controllers.md` — pump-controller / home-controller in HA: display names, Auto vs Manual, blowout and repair steps, totals
 - `ha/` — Home Assistant pieces kept in git: `pump-unload.yaml` (Pump
-  Unload script), `field-a-test.yaml` (attended Field A test cycle). The
+  Unload script). The 10-09 Field A Test Cycle script was deleted
+  2026-12-16 (copy in `testing-files/deleted-ha-helpers-2026-12-15.md`). The
   old Irrigation dashboard was dropped 2026-12-15 (full copy in
   `testing-files/irrigation-dashboard-2026-12-15.yaml`). The **Pump Monitor dashboard**
   (`/pump-monitor`, 2026-12-14): `pump-monitor-dashboard.yaml`
@@ -426,7 +427,7 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
   (`testing-files/bench-pump-monitor.yaml`, gitignored): renamed, unload
   pointed nowhere, Bench Fake Running / Fake High Pressure switches
 - `tools/ha-drift.rb` — read-only check that the `ha/` copies (automations
-  by id, scripts incl. Pump Unload and Field A Test, irrigation.jinja, the
+  by id, scripts incl. Pump Unload, irrigation.jinja, the
   templates block, the Pump Monitor
   dashboard) match what machone is running, and that every entity they name
   still exists in HA; prints each difference, exit 1

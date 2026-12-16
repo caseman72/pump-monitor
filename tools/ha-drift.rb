@@ -3,7 +3,7 @@
 #   ruby tools/ha-drift.rb            # host defaults to machone
 #   HA_HOST=otherhost ruby tools/ha-drift.rb
 # Compares: ha/irrigation-automations.yaml (by id) vs automations.yaml, the
-# scripts in ha/irrigation-scripts.yaml, pump-unload.yaml and field-a-test.yaml
+# scripts in ha/irrigation-scripts.yaml and pump-unload.yaml
 # (by key) vs scripts.yaml, ha/irrigation.jinja vs
 # custom_templates/irrigation.jinja, ha/irrigation-templates.yaml (must appear
 # verbatim in configuration.yaml) and ha/pump-monitor-dashboard.yaml vs the
@@ -51,7 +51,7 @@ load_yaml(local('ha/irrigation-automations.yaml')).each do |a|
 end
 
 live = load_yaml(remote('scripts.yaml'))
-%w[ha/irrigation-scripts.yaml ha/pump-unload.yaml ha/field-a-test.yaml].map { |f| load_yaml(local(f)) }.reduce(:merge).each do |k, s|
+%w[ha/irrigation-scripts.yaml ha/pump-unload.yaml].map { |f| load_yaml(local(f)) }.reduce(:merge).each do |k, s|
   if live.key?(k) then report.("script #{k}", diffs(s, live[k]).first(8))
   else problems << "script #{k}: not on #{HOST}"
   end
@@ -99,7 +99,7 @@ SERVICES = %w[turn_on turn_off toggle press set_valve_position open_valve close_
 ID = /\b(?:sensor|binary_sensor|switch|input_boolean|input_number|input_select|input_text|input_datetime|
         input_button|automation|script|valve|button|number|select|counter|timer)\.[a-z0-9_]+(?![\w$])/x
 registry = JSON.parse(remote('.storage/core.entity_registry'))['data']['entities'].map { |e| e['entity_id'] }
-files = %w[ha/irrigation-automations.yaml ha/irrigation-scripts.yaml ha/pump-unload.yaml ha/field-a-test.yaml
+files = %w[ha/irrigation-automations.yaml ha/irrigation-scripts.yaml ha/pump-unload.yaml
            ha/irrigation-templates.yaml ha/irrigation.jinja ha/pump-monitor-dashboard.yaml]
 files.each do |f|
   ids = local(f).scan(ID).uniq.reject { |i| i.end_with?('_') || SERVICES.include?(i.split('.', 2)[1]) }

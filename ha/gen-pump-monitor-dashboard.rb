@@ -247,7 +247,7 @@ def mode_button(name, icon, active_js, action, confirm, cols = 6)
   {
     'type' => 'custom:button-card', 'template' => 'pm_button', 'name' => name, 'icon' => icon,
     # Winter: none lit, and taps do nothing (the CV preset buttons stay usable).
-    'variables' => { 'active' => active_js.sub('[[[', "[[[ if (states['input_boolean.irrigation_winter_mode'].state === 'on') return false;"), 'winter_lock' => true },
+    'variables' => { 'active' => active_js.sub('[[[', "[[[ if (states['input_boolean.irrigation_winter_mode'].state === 'on') return false;"), 'winter_lock' => true, 'center' => true },
     'tap_action' => action.merge('confirmation' => { 'text' => confirm }),
     'grid_options' => { 'columns' => cols, 'rows' => 2 }
   }
@@ -255,16 +255,29 @@ end
 
 BUTTON_TEMPLATE = {
   'show_state' => false, 'show_icon' => true, 'section_mode' => true,
-  'triggers_update' => %w[switch.pump_monitor_auto_lines input_boolean.irrigation_winter_mode],
+  'triggers_update' => %w[switch.pump_monitor_auto_lines input_boolean.irrigation_winter_mode
+                          binary_sensor.pump_monitor_cv1_error binary_sensor.pump_monitor_cv2_error binary_sensor.pump_monitor_recycle_status],
   'styles' => {
     'card' => TILE_STYLE + [
       { 'padding' => '8px' }, { 'height' => '100%' },
       { 'border' => "[[[ return variables.active ? '2px solid ' + variables.color : '2px solid transparent'; ]]]" },
-      { 'pointer-events' => "[[[ return variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state === 'on' ? 'none' : 'auto'; ]]]" },
-      { 'opacity' => "[[[ return variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state === 'on' ? '0.45' : '1'; ]]]" }
+      # Greyed and untappable in winter (winter_lock), or while the block_on
+      # entity is not 'off' (Swap CV: recycle not proven - the board refuses).
+      { 'pointer-events' => "[[[ const b = variables.block_on && (states[variables.block_on] || {}).state !== 'off'; return b || variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state === 'on' ? 'none' : 'auto'; ]]]" },
+      { 'opacity' => "[[[ const b = variables.block_on && (states[variables.block_on] || {}).state !== 'off'; return b || variables.winter_lock && states['input_boolean.irrigation_winter_mode'].state === 'on' ? '0.45' : '1'; ]]]" },
+      # Centre the mode-button row (12-16). Always five buttons (the Swap CV slot
+      # turns into a red Reset on a CV error), each 4 of 24 columns, so the row
+      # leaves 4 empty: shift every button by half a button + 4 px. HA's
+      # --column-span is 2 only when the section really has 24 columns; on a
+      # phone (or a narrow window with the sidebar) it is 1, the buttons sit 3 to
+      # a row, and only the second row (Manual, C swapped) shifts, to centre it.
+      { 'transform' => "[[[ if (!variables.center) return 'none'; " \
+                       "return variables.center === 'row2' ? 'translateX(calc(50% + 4px))' : 'translateX(calc((var(--column-span, 1) - 1) * (50% + 4px)))'; ]]]" }
     ],
     'img_cell' => [{ 'height' => '30px' }], 'icon' => [{ 'width' => '26px' }, { 'height' => '26px' }, { 'color' => "[[[ return variables.active ? variables.color : '#777'; ]]]" }],
-    'name' => [{ 'font-size' => '13px' }, { 'font-weight' => 'bold' }, { 'color' => "[[[ return variables.active ? variables.color : '#bbb'; ]]]" }]
+    # Long names wrap to a second line on a phone instead of "Swap primar…".
+    'name' => [{ 'font-size' => '13px' }, { 'font-weight' => 'bold' }, { 'white-space' => 'normal' }, { 'line-height' => '1.2' },
+               { 'color' => "[[[ return variables.active ? variables.color : '#bbb'; ]]]" }]
   }
 }
 
@@ -272,7 +285,7 @@ manual_btn = mode_button('Manual · C', 'mdi:hand-back-right',
   "[[[ return states['switch.pump_monitor_auto_lines'].state === 'off'; ]]]",
   { 'action' => 'perform-action', 'perform_action' => 'switch.turn_off', 'target' => { 'entity_id' => 'switch.pump_monitor_auto_lines' } },
   'Switch to Manual? Pump running: open the next Field C valve; once the pressure drops, the auto line closes and the CVs close. Pump stopped: the auto line closes now and the next C line is marked.')
-manual_btn['variables']['color'] = '#FF9800'
+manual_btn['variables'].merge!('color' => '#FF9800', 'center' => 'row2')
 auto_btn = mode_button('Auto · A, B', 'mdi:robot',
   "[[[ return states['switch.pump_monitor_auto_lines'].state === 'on'; ]]]",
   { 'action' => 'perform-action', 'perform_action' => 'switch.turn_on', 'target' => { 'entity_id' => 'switch.pump_monitor_auto_lines' } },
@@ -281,7 +294,7 @@ auto_btn['variables']['color'] = '#4CAF50'
 c_btn = mode_button('C line swapped', 'mdi:swap-horizontal', '[[[ return false; ]]]',
   { 'action' => 'perform-action', 'perform_action' => 'script.irrigation_start_c_line' },
   'Mark the next Field C line as running (for when the swap was not seen)?', 6)
-c_btn['variables']['color'] = '#FF9800'
+c_btn['variables'].merge!('color' => '#FF9800', 'center' => 'row2')
 a_btn = mode_button('Next A/B line', 'mdi:skip-next-circle', '[[[ return false; ]]]',
   { 'action' => 'perform-action', 'perform_action' => 'script.irrigation_next_auto_line' },
   'Open the next Ready Field A/B line now and close the current one?', 6)
@@ -294,11 +307,25 @@ a_btn['variables']['color'] = '#4CAF50'
 swap_btn = mode_button('Swap primary CV', 'mdi:swap-horizontal-circle', '[[[ return false; ]]]',
   { 'action' => 'perform-action', 'perform_action' => 'button.press', 'target' => { 'entity_id' => 'button.pump_monitor_swap_primary_cv' } },
   'Make the secondary CV the primary? Pump running: it opens and must show 30 s of flow before the old primary closes.', 4)
-swap_btn['variables'].merge!('color' => '#03A9F4', 'winter_lock' => false)
-swap_btn['visibility'] = %w[binary_sensor.pump_monitor_cv1_error binary_sensor.pump_monitor_cv2_error binary_sensor.pump_monitor_recycle_status]
+swap_btn['variables'].merge!('color' => '#03A9F4', 'winter_lock' => false, 'block_on' => 'binary_sensor.pump_monitor_recycle_status')
+swap_btn['visibility'] = %w[binary_sensor.pump_monitor_cv1_error binary_sensor.pump_monitor_cv2_error]
                          .map { |e| { 'condition' => 'state', 'entity' => e, 'state' => 'off' } }
-# Five buttons under the status display: 5 + 5 + 4 + 5 + 5 = the section's 24 columns.
-[auto_btn, a_btn, manual_btn, c_btn].each { |b| b['grid_options']['columns'] = 5 }
+# On a CV error the Swap slot is a red Reset for it (Casey 12-16): CV1 first
+# if both, then CV2 once CV1 is reset. Exactly one card shows in the slot.
+cv_reset_btns = [1, 2].map do |i|
+  b = mode_button("Reset CV#{i} error", 'mdi:filter-check', '[[[ return true; ]]]',
+    { 'action' => 'perform-action', 'perform_action' => 'button.press', 'target' => { 'entity_id' => "button.pump_monitor_cv#{i}_reset" } },
+    "Strainer cleaned? Reset the CV#{i} error.", 4)
+  b['variables'] = { 'active' => '[[[ return true; ]]]', 'winter_lock' => false, 'center' => true, 'color' => '#F44336' }
+  b['visibility'] = (i == 2 ? [{ 'condition' => 'state', 'entity' => 'binary_sensor.pump_monitor_cv1_error', 'state' => 'off' }] : []) +
+                    [{ 'condition' => 'state', 'entity' => "binary_sensor.pump_monitor_cv#{i}_error", 'state' => 'on' }]
+  b
+end
+# Five buttons under the status display, all 4 columns wide (12-16): one row
+# of 5 on a wide screen (20 of the section's 24 columns); on a phone the
+# section has 12 columns, so 3 + 2 equal buttons (Auto, Next A/B, Swap CV /
+# Manual, C swapped) instead of the old 5 + 5 / 4 + 5 / 5 jumble.
+[auto_btn, a_btn, swap_btn, manual_btn, c_btn].each { |b| b['grid_options']['columns'] = 4 }
 
 # --- totals + pump tile ------------------------------------------------------
 TOTALS_JS = <<~JS
@@ -325,7 +352,9 @@ CV_JS = <<~JS
     const s = id => states[id] ? states[id].state : 'unavailable';
     const lab = t => `<div style="color:#888;font-size:11px;margin-bottom:2px;">${t}</div>`;
     const val = (v, col) => `<div style="color:${col};font-size:18px;font-weight:bold;">${v}</div>`;
-    const sub = (t, col) => `<div style="color:${col || '#666'};font-size:11px;">${t}</div>`;
+    // white-space:normal: with both CVs in error the two "clean strainer"
+    // hints ran into each other on one line (12-16); now each wraps in its column.
+    const sub = (t, col) => `<div style="color:${col || '#666'};font-size:11px;white-space:normal;">${t}</div>`;
     const run = s('binary_sensor.pump_monitor_pump_running') === 'on';
     const prim = parseInt(s('sensor.pump_monitor_primary_cv'));
     const flowing = [];
@@ -413,7 +442,7 @@ PRESSURE_WINTER = PRESSURE.merge(
 
 main_sections = [
   { 'type' => 'grid', 'column_span' => 2, 'cards' => [
-    heading('Pump Monitor', 'mdi:water-pump'), status_card, auto_btn, a_btn, swap_btn, manual_btn, c_btn
+    heading('Pump Monitor', 'mdi:water-pump'), status_card, auto_btn, a_btn, swap_btn, *cv_reset_btns, manual_btn, c_btn
   ] },
   { 'type' => 'grid', 'column_span' => 2, 'cards' => [heading('Pump Pressure', 'mdi:chart-line'), PRESSURE, PRESSURE_WINTER] },
   { 'type' => 'grid', 'cards' => [heading('Field A', 'mdi:align-vertical-center')] + %w[A1 A2 A3 A4].map { |c| line_card(c) } },
