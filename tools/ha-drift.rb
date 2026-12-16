@@ -7,7 +7,8 @@
 # (by key) vs scripts.yaml, ha/irrigation.jinja vs
 # custom_templates/irrigation.jinja, ha/irrigation-templates.yaml (must appear
 # verbatim in configuration.yaml) and ha/pump-monitor-dashboard.yaml vs the
-# stored pump-monitor dashboard. Prints each difference; exit 1 if any.
+# stored pump-monitor dashboard; and that every entity those files name is in
+# HA's entity registry. Prints each difference; exit 1 if any.
 require 'yaml'
 require 'json'
 require 'open3'
@@ -85,6 +86,29 @@ squash = ->(o) do
 end
 dash = JSON.parse(remote('.storage/lovelace.pump_monitor'))['data']['config']
 report.('dashboard pump-monitor', diffs(squash.(load_yaml(local('ha/pump-monitor-dashboard.yaml'))), squash.(dash)).first(8))
+
+# Every entity those files name must exist in HA's entity registry (catches a
+# deleted or renamed entity behind a card or automation). Service calls
+# (switch.turn_on) and ids built in JS or Jinja (`sensor.pump_monitor_cv${i}_...`,
+# 'input_boolean.field_' ~ ...) are skipped.
+KNOWN_MISSING = {
+  'binary_sensor.level_sensor_water_level_ok' => 'old pond float, gone 12-04; Pond cell reads offline until the fuel sender lands'
+}.freeze
+SERVICES = %w[turn_on turn_off toggle press set_valve_position open_valve close_valve select_option
+              increment decrement is_on is_off publish reload trigger].freeze
+ID = /\b(?:sensor|binary_sensor|switch|input_boolean|input_number|input_select|input_text|input_datetime|
+        input_button|automation|script|valve|button|number|select|counter|timer)\.[a-z0-9_]+(?![\w$])/x
+registry = JSON.parse(remote('.storage/core.entity_registry'))['data']['entities'].map { |e| e['entity_id'] }
+files = %w[ha/irrigation-automations.yaml ha/irrigation-scripts.yaml ha/pump-unload.yaml ha/field-a-test.yaml
+           ha/irrigation-templates.yaml ha/irrigation.jinja ha/pump-monitor-dashboard.yaml]
+files.each do |f|
+  ids = local(f).scan(ID).uniq.reject { |i| i.end_with?('_') || SERVICES.include?(i.split('.', 2)[1]) }
+  (ids - registry).each do |i|
+    if KNOWN_MISSING.key?(i) then puts "note: #{f} names #{i} (#{KNOWN_MISSING[i]})"
+    else problems << "#{f}: #{i} is not in HA's entity registry"
+    end
+  end
+end
 
 if problems.empty?
   puts "OK: repo HA copies match #{HOST}"

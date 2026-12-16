@@ -428,7 +428,8 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
 - `tools/ha-drift.rb` — read-only check that the `ha/` copies (automations
   by id, scripts incl. Pump Unload and Field A Test, irrigation.jinja, the
   templates block, the Pump Monitor
-  dashboard) match what machone is running; prints each difference, exit 1
+  dashboard) match what machone is running, and that every entity they name
+  still exists in HA; prints each difference, exit 1
   if any. Run it before a commit that touches `ha/`
 - `tools/ha_pressure.py` — pulls Pump Pressure history from the HA recorder (read-only over ssh) and prints sustained plateaus, for logging line/zone pressures
 

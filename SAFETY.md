@@ -469,6 +469,12 @@ something.
   `Pump Flow GPM` / `Pump Water Total` (unavailable, only the old Irrigation
   dashboard shows them), the `Pump Flow GPM in PSI` chart helper and
   `script.field_a_test`.
+- The old Irrigation dashboard (`dashboard-irrigation`, Casey's bubble cards)
+  still names `sensor.pump_power_pump_power` (its Pump Power card shows not
+  found; `sensor.pump_power` and `sensor.pump_power_2` are both "Pump Power"),
+  the pond float, and `sensor.pump_monitor_irrigation_lines` / `_next` (the
+  line borders; they fall back to none, so nothing breaks).
+  `ha/field-a-dashboard-card.yaml` is a copy of that card.
 - `sensor.pump_temp`: on the status tile in winter and on the winter chart. No
   freeze alert: the drained pump house went to 26-28 °F on several nights in
   Nov-Dec 2026, so an alert at 32-35 °F would go off most nights.
