@@ -46,6 +46,8 @@ Then in HA:
    Home Lawn one uses `switch.home_controller_home_lawn`.
 2. Irrigation dashboard: swap the zone switches
    (`…_pump_lawn_zone_1/2`, `…_home_lawn_zone_1..4`) for the `_manual` ones.
+   (That dashboard was dropped 2026-12-15; the Pump Monitor dashboard uses
+   the `_manual` switches.)
 
 ## Two modes
 

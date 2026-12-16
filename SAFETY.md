@@ -465,15 +465,18 @@ something.
 - Deleted 12-15 (Casey): `automation.auto_open_cv1` / `auto_close_cv1` (off and
   unused; on, they would close CV1 whenever no A line is marked, breaking the
   primary-at-50 % recycle rule). YAML in the deletions file above.
-- Still there, unused: `Pump Flow GPM` / `Pump Water Total` (unavailable, only the old Irrigation
-  dashboard shows them), the `Pump Flow GPM in PSI` chart helper and
-  `script.field_a_test`.
-- The old Irrigation dashboard (`dashboard-irrigation`, Casey's bubble cards)
-  still names `sensor.pump_power_pump_power` (its Pump Power card shows not
-  found; `sensor.pump_power` and `sensor.pump_power_2` are both "Pump Power"),
-  the pond float, and `sensor.pump_monitor_irrigation_lines` / `_next` (the
-  line borders; they fall back to none, so nothing breaks).
-  `ha/field-a-dashboard-card.yaml` is a copy of that card.
+- Still there, unused: `Pump Flow GPM` / `Pump Water Total` (unavailable; no
+  dashboard shows them since the old Irrigation dashboard went) and
+  `script.field_a_test`. `Pump Flow GPM in PSI` stays: it is the GPM line on
+  Pump Monitor's in-season chart.
+- Deleted 12-15 (Casey): the old Irrigation dashboard (`dashboard-irrigation`,
+  Casey's bubble cards). Its Field B buttons still flipped the old
+  `input_boolean.field_b_line_*` markers (B1-B3 are Pump Controller valves
+  now), its Pump Power and Pond cards were dead, and Pump Monitor covers the
+  rest (leg currents stay on the Pump Power device page). Full copy:
+  `testing-files/irrigation-dashboard-2026-12-15.yaml`; its Field A card copy
+  `ha/field-a-dashboard-card.yaml` and lawn cards `ha/pump-lawn-grid.yaml` /
+  `home-lawn-grid.yaml` removed from the repo.
 - `sensor.pump_temp`: on the status tile in winter and on the winter chart. No
   freeze alert: the drained pump house went to 26-28 °F on several nights in
   Nov-Dec 2026, so an alert at 32-35 °F would go off most nights.

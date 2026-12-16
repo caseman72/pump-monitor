@@ -37,8 +37,8 @@ Built, on the node:
   section 9 retires it as a trip), Pump Running, diagnostics.
 
 Built, in HA (scripts in `ha/`, both run 2026-10-09): `Pump Unload`
-(section 15) and `Field A Test Cycle` (sections 14, 16). Plus
-`ha/field-a-dashboard-card.yaml`.
+(section 15) and `Field A Test Cycle` (sections 14, 16). (The Field A card
+for the old Irrigation dashboard went with that dashboard on 2026-12-15.)
 
 Not built: sections 5–8 and 10–13 (Pump State, flow/totals, line table,
 faults, RTC, pump-controller schedule and hand-over, HA package), and the
