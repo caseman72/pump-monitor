@@ -467,12 +467,13 @@ something.
   they would close CV1 whenever no A line is marked: that breaks the
   primary-at-50 % recycle rule. Delete candidates (ask Casey). Also
   `Pump Flow GPM` / `Pump Water Total` (unavailable, only the old Irrigation
-  dashboard shows them) and `script.field_a_test`.
+  dashboard shows them), the `Pump Flow GPM in PSI` chart helper and
+  `script.field_a_test`.
 - `sensor.pump_temp`: on the status tile in winter and on the winter chart. No
   freeze alert: the drained pump house went to 26-28 °F on several nights in
   Nov-Dec 2026, so an alert at 32-35 °F would go off most nights.
 
-**Step 1, done 12-08 (not flashed):** in `pump-monitor.yaml`
+**Step 1, done 12-08 (flashed with v3 on 12-14):** in `pump-monitor.yaml`
 - REL1-4, the pulse buttons and ICE Bypass are now `config`.
 - Pulse position, Control Wiring Relay, Guard Reflex and ICE Trip Failed
   are now `diagnostic`.
@@ -502,7 +503,8 @@ something.
 
 ## 10. Build order [proposed]
 
-Done in v3 (bench only, not on the real board yet, 12-09): Auto Lines
+Done in v3 (bench-tested 12-09, on the real boards since 12-14; not yet run
+with water): Auto Lines
 (primary CV 50 % + secondary closed, since 12-12), reflex (≥ 57 psi or
 dead transducer → primary 50 %), Pump Shutdown. Recycle proof (modes 1
 and 3: primary dead → error, secondary opens and once proven becomes

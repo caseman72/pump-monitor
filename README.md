@@ -373,8 +373,8 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
 
 - `pump-monitor.yaml` — firmware v3 (two recycle valves, Auto Lines and
   reflex, CV flow meters with the recycle proof, Pump Shutdown with the
-  hard-line unload, pressure). On the bench; the real board still runs
-  v2. v1 with the PID loop is on branch `pid`
+  hard-line unload, pressure). On the real board since 2026-12-14 (flashed
+  with the pump off). v1 with the PID loop is on branch `pid`
 - `valve_math.h` — pulse-counter math shared by both valves
 - `components/pca9554/` — local override of ESPHome's expander driver that
   preserves relay states across reboot/OTA (keeps the ICE loop closed)
