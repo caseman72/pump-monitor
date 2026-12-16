@@ -1029,14 +1029,19 @@ screenshot reading needed for future line runs.
       (Casey, 2026-09-16, ~$28). Resistive float to ground: brown = signal,
       blue = negative. Wire on pump-monitor **AI2 (GPIO1)**: 12 V supply
       terminal → 330 Ω 1 W → AI2, brown on AI2, blue on the PLC GND
-      terminal (not pond earth). Reads 1.1 V (240 Ω) to 5.05 V (33 Ω),
+      terminal (not pond earth). Reads 5.05 V (240 Ω) to 1.09 V (33 Ω),
       33 mA max. US-standard senders are 240 Ω EMPTY / 33 Ω FULL - verify
       with a meter by lifting the float. Not linear in volts: invert the
       divider (R = 330·V/(12−V)) then map ohms → inches, then a two-point
       calibrate_linear from a tape measure at float-down / float-up.
       Measure the actual 12 V rail and use it as the constant (raw supply,
-      not regulated). 11" covers a slice of the pond - mount it on the
-      low-water band above the intake, inside a holed 2" PVC stilling tube.
+      not regulated). Mount it at the TOP (Casey 12-15): float at its top stop = the top of the
+      overflow pipe (0 = full), reported as inches low 0, 1, 2 ... inside a holed 2"
+      PVC stilling tube. Purpose: set the canal weir to match the draw
+      (usually overfull now; ~100 GPM big lines vs ~80 GPM auto lines).
+      At the 40 ft top ~783 gal per inch, so 1 in/h falling = ~13 GPM
+      short. At 0 it cannot see how much is overflowing: tune the weir so
+      the level settles just below full.
 - [~] Pump power monitoring — **INSTALLED 2026-09-06: Shelly EM Gen3 50A
       + 2× Shelly 80A CTs** (ordered 08-31). HA sees motor load directly
       (native Shelly integration, local). Gives the staged controller a

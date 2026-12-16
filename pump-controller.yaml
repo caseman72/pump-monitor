@@ -58,7 +58,7 @@
 #   With the "Winter Lockout" switch on, no gate turns on - HA, dashboard,
 #   Pump Monitor's hard line / Unload, the lawn schedule, Hand zones - so the
 #   24 VAC common can stay connected all winter. Saved in flash. HA's
-#   Irrigation Winter Mode drives it. Turn it off for the blowout.
+#   Winter mode switch (via the Winter mode automation) drives it. Turn it off for the blowout.
 #
 # Upload:  ./upload.sh pump-controller.yaml
 #          (targets DEVICE_IP_PUMP_CONTROLLER from secrets.h;
@@ -561,7 +561,7 @@ switch:
   # should turn them on in the winter"). On: every relay closes now, and no
   # path can open one - HA, the dashboard, Pump Monitor's hard line / Unload,
   # the lawn schedule, Hand zones - until it is turned off. Kept in flash:
-  # survives reboots, OTA and HA outages. HA's Irrigation Winter Mode drives
+  # survives reboots, OTA and HA outages. HA's Winter mode switch drives
   # it both ways. Blowout needs the lawn zones: turn it off for that.
   - platform: template
     name: "Winter Lockout"

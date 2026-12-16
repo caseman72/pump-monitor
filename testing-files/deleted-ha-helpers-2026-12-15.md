@@ -45,3 +45,52 @@ Irrigation Lines Next: the same first seven lines, then
       {% set ns.e = ns.e + ['input_boolean.field_' ~ (c[0] | lower) ~ '_line_' ~ c[1]] %}
     {% endfor %}
     {{ ns.e | join(',') }}
+
+## Also deleted 2026-12-15 (Casey)
+
+### automation.irrigation_rotation_line_swap_detected (was disabled)
+
+Built on the deleted sensor.pump_monitor_irrigation_lines; replaced by Irrigation C Line Swap.
+
+```yaml
+- id: '1787938685912'
+  alias: Irrigation rotation - line swap detected
+  description: Pressure < 40 while the pump is running = a line swap in progress.
+    Add today's scheduled lines immediately (union with the old line, so Est Pressure
+    sees both open pipes during the fill), then once pressure recovers > 48, turn
+    off everything running except today's lines.
+  triggers:
+  - trigger: numeric_state
+    entity_id: sensor.pump_monitor_pump_pressure
+    below: 40
+  conditions:
+  - condition: state
+    entity_id: binary_sensor.pump_monitor_pump_running
+    state: 'on'
+  actions:
+  - action: input_boolean.turn_on
+    target:
+      entity_id: '{{ states(''sensor.pump_monitor_irrigation_lines'').split('','')
+        }}'
+  - wait_template: '{{ states(''sensor.pump_monitor_pump_pressure'') | float(0) >
+      48 }}'
+    timeout:
+      hours: 0
+      minutes: 10
+      seconds: 0
+      milliseconds: 0
+    continue_on_timeout: false
+  - action: input_boolean.turn_off
+    target:
+      entity_id: "{{ states.input_boolean\n   | selectattr('entity_id', 'search',
+        '^input_boolean\\.field_[abc]_line_\\d+$')\n   | selectattr('state', 'eq',
+        'on')\n   | map(attribute='entity_id')\n   | reject('in', states('sensor.pump_monitor_irrigation_lines').split(','))\n
+        \  | list }}"
+  - delay: 00:05:00
+  mode: single
+```
+
+### input_text.irrigation_schedule (UI helper)
+
+Name "Irrigation Schedule", icon mdi:calendar-expand-horizontal, text, max 255.
+Last value: `C2,B2+B3|B1,C3,C1,B2+B3|B1,C3,C1,C4,C2,C3,C1,C4`

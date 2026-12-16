@@ -276,8 +276,11 @@ thermal overloads behind it.
   **Winter Lockout** switch (saved in flash). While it is on, no Field A/B
   line or Pump Lawn zone can open from any path (HA, the dashboard, the
   hard line / Unload, the lawn schedule, Hand). That lets the 24 VAC common
-  stay connected all winter. HA's Irrigation Winter Mode turns it on and
-  off. Turn Winter Mode off for the blowout. Home Controller is not
+  stay connected all winter. HA's Winter mode switch (via the Winter mode
+  automation, which must stay on) turns it on and
+  off, and with it disables / re-enables the irrigation and lawn
+  automations (all but itself). Turn Winter Mode off for the blowout -
+  that re-enables the lawn schedule too, so turn it back on after. Home Controller is not
   covered.
 - The valve dead-man timer and Auto Lines never touch this relay.
 
@@ -388,7 +391,11 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
   tiles: tap = Ready / Skip / Error, hold = open/close by hand; a
   last run > 10 % off the table GPM shows amber with the table number;
   Recycle valves tile: primary / secondary, each meter's GPM vs expected,
-  Proven / Checking / NOT proven; Swap primary CV in the mode-button row),
+  Proven / Checking / NOT proven; Swap primary CV in the mode-button row;
+  the Winter mode switch picks the pressure chart: in season Pump / Est /
+  Delta / GPM, in winter just Pump and the pump house °F (on the psi
+  axis via the UI template helper Pump House Temp in PSI, which is only
+  available while Winter mode is on),
   `irrigation.jinja` (custom_templates macros: line code ↔ entity,
   GPM from heads × nozzle or a total, rotation), `irrigation-templates.yaml`
   (the `template:` block in configuration.yaml: Irrigation Status,

@@ -320,17 +320,23 @@
         ''next_c'') }}.'
   mode: single
 - id: '1797308813926'
-  alias: Irrigation Winter Mode
-  description: 'Winter Mode ON: first the Pump Controller''s Winter Lockout (its firmware
-    then refuses to open any Field A/B line or Pump Lawn zone - HA, dashboard, Pump
-    Monitor''s unload, lawn schedule - so the 24 VAC common can stay connected; kept
-    in its flash), then close every line and clear the C markers, Auto Lines OFF (both
-    CVs close), then - only if the pump house is above 40 F (sensor.pump_temp; motors
-    stall on ice) - CV1 and CV2 to 25 % for the winter. The schedule, timer, no-flow
-    and swap automations stand down while it is on. Winter Mode OFF: Winter Lockout
-    off (lines can open again); nothing else - spring start is the README''s season
-    start (re-home the CVs: Auto Lines OFF, then ON). Blowout needs the lawn zones:
-    turn Winter Mode off for it.'
+  alias: Winter mode automation
+  description: 'Follows the Winter mode switch (input_boolean.irrigation_winter_mode)
+    - flip that, not this; keep this automation on all year (Casey 12-15). Winter
+    Mode ON: first the Pump Controller''s Winter Lockout (its firmware then refuses
+    to open any Field A/B line or Pump Lawn zone - HA, dashboard, Pump Monitor''s
+    unload, lawn schedule - so the 24 VAC common can stay connected; kept in its flash),
+    then close every line and clear the C markers, Auto Lines OFF (both CVs close),
+    then - only if the pump house is above 40 F (sensor.pump_temp; motors stall on
+    ice) - CV1 and CV2 to 25 % for the winter. Last, it disables the irrigation and
+    lawn automations (Schedule Change, Mode Hand-over, Auto Line Timer, Auto Line
+    No Flow, C Line Swap, C Swap Not Seen, Line Health, Pump Monitor Alert, Home/Pump
+    Lawn Zones and their Reset Skips; Casey 12-15). Mode Hand-over can go too: the
+    lockout refuses every Field A/B line, so there is nothing for it to close. Winter
+    Mode OFF: Winter Lockout off (lines can open again), then those automations back
+    on; nothing else - spring start is the README''s season start (re-home the CVs:
+    Auto Lines OFF, then ON). Blowout needs the lawn zones: turn Winter Mode off for
+    it (that re-enables the lawn schedule too - turn Winter Mode back on after).'
   triggers:
   - trigger: state
     entity_id: input_boolean.irrigation_winter_mode
@@ -389,9 +395,29 @@
           target:
             entity_id: notify.home_casey
           data:
-            title: "❄️ Winter mode: CVs not moved"
+            title: '❄️ Winter mode: CVs not moved'
             message: Pump house {{ states('sensor.pump_temp') }} F (<= 40). CVs left
               closed by Auto Lines OFF; set them to 25 % on a warm day.
+      - action: automation.turn_off
+        target:
+          entity_id:
+          - automation.irrigation_schedule_8_am
+          - automation.irrigation_auto_line_timer
+          - automation.irrigation_auto_line_no_flow
+          - automation.irrigation_c_line_swap
+          - automation.irrigation_c_swap_not_seen
+          - automation.irrigation_line_health
+          - automation.pump_monitor_alert
+          - automation.irrigation_mode_hand_over
+          - automation.home_lawn_zones
+          - automation.pump_lawn_zones
+          - automation.home_lawn_zone_reset_skip
+          - automation.pump_lawn_zone_reset_skip
+        data:
+          stop_actions: true
+        note: 'Casey 12-15: the irrigation and lawn automations are disabled for the
+          winter (Mode Hand-over too: the Winter Lockout already refuses every Field
+          A/B line, so it has nothing to close).'
     - conditions:
       - condition: trigger
         id: winter_off
@@ -399,6 +425,22 @@
       - action: switch.turn_off
         target:
           entity_id: switch.pump_controller_winter_lockout
+      - action: automation.turn_on
+        target:
+          entity_id:
+          - automation.irrigation_schedule_8_am
+          - automation.irrigation_auto_line_timer
+          - automation.irrigation_auto_line_no_flow
+          - automation.irrigation_c_line_swap
+          - automation.irrigation_c_swap_not_seen
+          - automation.irrigation_line_health
+          - automation.pump_monitor_alert
+          - automation.irrigation_mode_hand_over
+          - automation.home_lawn_zones
+          - automation.pump_lawn_zones
+          - automation.home_lawn_zone_reset_skip
+          - automation.pump_lawn_zone_reset_skip
+        note: 'Irrigation season: the irrigation and lawn automations back on.'
   mode: single
 - id: '1797352987259'
   alias: Irrigation Line Health

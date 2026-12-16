@@ -220,7 +220,7 @@ STATUS_JS = <<~JS
         <div style="color:#eee;font-size:30px;font-weight:bold;">${isNaN(psi) ? '--' : psi.toFixed(1)}<span style="font-size:14px;color:#888;"> psi</span></div>
       </div>
       ${row([lab('Mode') + val(winter ? 'Winter' : auto ? 'Auto' : 'Manual', winter ? '#64B5F6' : auto ? '#4CAF50' : '#FF9800'),
-             lab('Today') + val(sched.replace(/.*\\((.*)\\)/, '$1'), '#ddd'),
+             lab('Today') + val(winter ? 'none' : sched.replace(/.*\\((.*)\\)/, '$1'), winter ? '#666' : '#ddd'),
              lab('Est flow') + val(est ? est.toFixed(0) + ' GPM' : '—', '#ddd')])}
       ${row([(running.length ? lab('Running') + val(running.join(', '), '#2196F3') : lab('Current (not running)') + val(curC || 'none', curC ? '#64B5F6' : '#666')),
              lab('Next') + val(next, next === 'none' ? '#666' : '#FF9800'),
@@ -397,14 +397,25 @@ PRESSURE = {
     { 'entity' => 'sensor.pump_monitor_est_pressure_delta', 'name' => 'Delta' },
     { 'entity' => 'sensor.pump_monitor_pump_flow_psi', 'name' => 'GPM' }
   ],
-  'grid_options' => { 'columns' => 'full', 'rows' => 7 }
+  'grid_options' => { 'columns' => 'full', 'rows' => 7 },
+  'visibility' => [{ 'condition' => 'state', 'entity' => 'input_boolean.irrigation_winter_mode', 'state' => 'off' }]
 }
+
+# Winter: just Pump psi and the pump house °F (on the psi axis via the
+# Pump House Temp in PSI helper, which is available only in Winter mode).
+PRESSURE_WINTER = PRESSURE.merge(
+  'entities' => [
+    { 'entity' => 'sensor.pump_monitor_pump_pressure', 'name' => 'Pump' },
+    { 'entity' => 'sensor.pump_monitor_pump_house_temp_in_psi', 'name' => 'Pump House °F' }
+  ],
+  'visibility' => [{ 'condition' => 'state', 'entity' => 'input_boolean.irrigation_winter_mode', 'state' => 'on' }]
+)
 
 main_sections = [
   { 'type' => 'grid', 'column_span' => 2, 'cards' => [
     heading('Pump Monitor', 'mdi:water-pump'), status_card, auto_btn, a_btn, swap_btn, manual_btn, c_btn
   ] },
-  { 'type' => 'grid', 'column_span' => 2, 'cards' => [heading('Pump Pressure', 'mdi:chart-line'), PRESSURE] },
+  { 'type' => 'grid', 'column_span' => 2, 'cards' => [heading('Pump Pressure', 'mdi:chart-line'), PRESSURE, PRESSURE_WINTER] },
   { 'type' => 'grid', 'cards' => [heading('Field A', 'mdi:align-vertical-center')] + %w[A1 A2 A3 A4].map { |c| line_card(c) } },
   { 'type' => 'grid', 'cards' => [heading('Field B', 'mdi:pig')] + %w[B1 B2 B3].map { |c| line_card(c) } },
   { 'type' => 'grid', 'cards' => [heading('Field C', 'mdi:forest-outline')] + %w[C1 C2 C3 C4].map { |c| line_card(c) } },
@@ -465,13 +476,37 @@ def cv_presets(i)
     end
 end
 
+# The Winter mode automation follows the Winter mode switch and must stay on
+# (Casey 12-15). Its own row: a tap explains instead of quietly toggling, and
+# it shows red when off (Winter mode would then do nothing).
+WINTER_AUTO_ROW = {
+  'type' => 'custom:button-card', 'entity' => 'automation.irrigation_winter_mode', 'name' => 'Winter mode automation',
+  'icon' => 'mdi:snowflake-alert', 'show_state' => false,
+  'custom_fields' => { 'st' => "[[[ return entity.state === 'on' ? 'On' : 'Off'; ]]]" },
+  'tap_action' => { 'action' => 'toggle', 'confirmation' => { 'text' =>
+    "[[[ return entity.state === 'on' ? 'Use the Winter mode switch to change seasons. Turning this automation off blocks the winter shutdown and spring start-up (Winter mode would do nothing). Turn it off anyway?' : 'Turn the Winter mode automation back on? Then the Winter mode switch works again.'; ]]]" } },
+  'hold_action' => { 'action' => 'more-info' },
+  'styles' => {
+    'card' => [{ 'padding' => '10px 16px' },
+               { 'border' => "[[[ return entity.state === 'on' ? '1px solid var(--divider-color)' : '2px solid #F44336'; ]]]" },
+               { 'background' => "[[[ return entity.state === 'on' ? 'var(--card-background-color)' : 'rgba(244, 67, 54, 0.15)'; ]]]" }],
+    'grid' => [{ 'grid-template-areas' => '"i n st"' }, { 'grid-template-columns' => '40px 1fr auto' }, { 'grid-template-rows' => 'min-content' }],
+    'icon' => [{ 'width' => '24px' }, { 'color' => "[[[ return entity.state === 'on' ? '#FFC107' : '#F44336'; ]]]" }],
+    'name' => [{ 'justify-self' => 'start' }, { 'font-size' => '14px' }, { 'white-space' => 'normal' }, { 'text-align' => 'left' }],
+    'custom_fields' => { 'st' => [{ 'justify-self' => 'end' }, { 'font-size' => '13px' }, { 'font-weight' => 'bold' },
+                                  { 'color' => "[[[ return entity.state === 'on' ? '#4CAF50' : '#F44336'; ]]]" }] }
+  },
+  'grid_options' => { 'columns' => 'full', 'rows' => 1 }
+}
+
 automations_setup = {
   'type' => 'grid', 'cards' => [
     heading('Automations', 'mdi:robot'),
+    WINTER_AUTO_ROW,
     { 'type' => 'entities', 'state_color' => true, 'entities' => %w[
       automation.irrigation_schedule_8_am automation.irrigation_mode_hand_over automation.irrigation_auto_line_timer
       automation.irrigation_auto_line_no_flow automation.irrigation_c_line_swap automation.irrigation_c_swap_not_seen
-      automation.irrigation_line_health automation.irrigation_winter_mode
+      automation.irrigation_line_health
       automation.pump_monitor_alert automation.home_lawn_zones automation.pump_lawn_zones
       automation.home_lawn_zone_reset_skip automation.pump_lawn_zone_reset_skip
     ] },
