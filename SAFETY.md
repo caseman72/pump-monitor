@@ -455,6 +455,23 @@ something.
 | `sensor.pump_temp` (SwitchBot) | 46 °F | **Add to the card**: freeze alert for the pump house |
 | `binary_sensor.level_sensor_water_level_ok` | | Pond row until the sender lands |
 
+**Status 12-15 (read over MCP):**
+- Gone: `input_text.irrigation_schedule`, the line-swap-detected automation and
+  the bench device (deleted 12-15, backups in
+  `testing-files/deleted-ha-helpers-2026-12-15.md`).
+- Kept on purpose: Est Pressure (capped at 58.3) and Est Pressure Delta (Line
+  Health reads it), the heads helpers (the line GPM math) and the
+  `input_boolean.field_*` markers.
+- Still there, unused: `automation.auto_open_cv1` / `auto_close_cv1`. Both are
+  off, nothing references them, and Winter mode never turns them back on. On,
+  they would close CV1 whenever no A line is marked: that breaks the
+  primary-at-50 % recycle rule. Delete candidates (ask Casey). Also
+  `Pump Flow GPM` / `Pump Water Total` (unavailable, only the old Irrigation
+  dashboard shows them) and `script.field_a_test`.
+- `sensor.pump_temp`: on the status tile in winter and on the winter chart. No
+  freeze alert: the drained pump house went to 26-28 °F on several nights in
+  Nov-Dec 2026, so an alert at 32-35 °F would go off most nights.
+
 **Step 1, done 12-08 (not flashed):** in `pump-monitor.yaml`
 - REL1-4, the pulse buttons and ICE Bypass are now `config`.
 - Pulse position, Control Wiring Relay, Guard Reflex and ICE Trip Failed

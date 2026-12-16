@@ -424,6 +424,10 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
 - `tools/gen-bench-pump-monitor.sh` — generates the bench copy
   (`testing-files/bench-pump-monitor.yaml`, gitignored): renamed, unload
   pointed nowhere, Bench Fake Running / Fake High Pressure switches
+- `tools/ha-drift.rb` — read-only check that the `ha/` copies (automations
+  by id, scripts, irrigation.jinja, the templates block, the Pump Monitor
+  dashboard) match what machone is running; prints each difference, exit 1
+  if any. Run it before a commit that touches `ha/`
 - `tools/ha_pressure.py` — pulls Pump Pressure history from the HA recorder (read-only over ssh) and prints sustained plateaus, for logging line/zone pressures
 
 ## License
