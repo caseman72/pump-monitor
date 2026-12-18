@@ -193,12 +193,22 @@ STATUS_JS = <<~JS
   [[[
     const s = id => states[id] ? states[id].state : 'unavailable';
     const at = (id, k) => states[id] && states[id].attributes[k];
-    const ps = s('sensor.pump_monitor_pump_status');
-    const run = s('binary_sensor.pump_monitor_pump_running') === 'on';
+    // A board that says nothing is Offline / Unknown, never "Stopped" or
+    // "Manual" (12-17, ISSUES.md 10): gone() = no word from the entity.
+    const gone = v => v === 'unavailable' || v === 'unknown';
+    const ps0 = s('sensor.pump_monitor_pump_status');
+    const ps = ps0 === 'unavailable' ? 'Pump Monitor offline' : ps0 === 'unknown' ? 'Pump Monitor: no status yet' : ps0;
+    const pr = s('binary_sensor.pump_monitor_pump_running');
+    const run = pr === 'on';
     const psi = parseFloat(s('sensor.pump_monitor_pump_pressure'));
     const winter = s('input_boolean.irrigation_winter_mode') === 'on';
-    const auto = s('switch.pump_monitor_auto_lines') === 'on';
-    const psCol = /FAULT|SHUTDOWN|DEAD|ERROR/i.test(ps) ? '#F44336' : /PENDING/i.test(ps) ? '#FF9800' : run ? '#4CAF50' : '#999';
+    const al = s('switch.pump_monitor_auto_lines');
+    const auto = al === 'on';
+    const psCol = /FAULT|SHUTDOWN|DEAD|ERROR|FAILED|offline/i.test(ps) ? '#F44336' : /PENDING|no status/i.test(ps) ? '#FF9800' : run ? '#4CAF50' : '#999';
+    // Pump Running is pressure > 10 psi on the board: with no pressure
+    // reading its "off" proves nothing, so that is a Sensor fault.
+    const [pumpT, pumpC] = pr === 'unavailable' ? ['Offline', '#F44336'] : pr === 'unknown' ? ['Unknown', '#FF9800']
+                         : isNaN(psi) ? ['Sensor fault', '#F44336'] : run ? ['Running', '#4CAF50'] : ['Stopped', '#999'];
     const running = (at('sensor.irrigation_status', 'running') || []);
     const pc = states['input_select.irrigation_next_c_line'];
     const po = (at('sensor.irrigation_status', 'order') || {}).c || [];
@@ -213,13 +223,42 @@ STATUS_JS = <<~JS
     const lab = t => `<div style="color:#888;font-size:11px;margin-bottom:2px;">${t}</div>`;
     const val = (v, col) => `<div style="color:${col};font-size:18px;font-weight:bold;">${v}</div>`;
     const row = cells => `<div style="display:grid;grid-template-columns:repeat(${cells.length},1fr);text-align:center;padding:8px 0;border-top:1px solid #333;">${cells.map(x => `<div>${x}</div>`).join('')}</div>`;
-    const banner = winter ? `<div style="background:#0d47a1;color:#fff;border-radius:8px;padding:6px 10px;white-space:normal;margin-bottom:8px;text-align:center;font-weight:bold;">❄️ Winter mode — ${s('switch.pump_controller_winter_lockout') === 'on' ? 'lines locked out at the Pump Controller' : 'Pump Controller lockout is OFF'}</div>` : '';
-    return `${banner}
+    // Winter Lockout on both controllers (Home Controller's since 12-17):
+    // blue only when both say on; a board that is off or silent is named.
+    const lkBad = [['Pump Controller', s('switch.pump_controller_winter_lockout')], ['Home Controller', s('switch.home_controller_winter_lockout')]]
+      .filter(([, v]) => v !== 'on').map(([n, v]) => v === 'off' ? `${n} lockout is OFF` : `${n} offline: lockout not confirmed`);
+    const banner = winter ? `<div style="background:${lkBad.length ? '#b71c1c' : '#0d47a1'};color:#fff;border-radius:8px;padding:6px 10px;white-space:normal;margin-bottom:8px;text-align:center;font-weight:bold;">❄️ Winter mode — ${lkBad.length ? lkBad.join(', ') : 'lines and lawn zones locked out at both controllers'}</div>` : '';
+    // Pump Controller closed a line at its run limit (Run Duration + 1 h) in
+    // the last 24 h. The text stays until the board reboots, hence the age.
+    const rl = states['sensor.pump_controller_field_run_limit'];
+    const limit = rl && !gone(rl.state) && rl.state !== 'none' && Date.now() - new Date(rl.last_changed) < 86400000
+      ? `<div style="background:#b71c1c;color:#fff;border-radius:8px;padding:6px 10px;white-space:normal;margin-bottom:8px;text-align:center;font-weight:bold;">⏱️ Run limit: ${rl.state}</div>` : '';
+    // The rotation's slot (12-17, ISSUES.md 11): whose it is, when it ends,
+    // time left. Written by Irrigation Next Auto Line; '' on Manual days.
+    const slot = s('input_text.irrigation_run_slot');
+    let rot = '';
+    if (!winter && auto && /^[AB]\\d$/.test(slot)) {
+      const key = `field_${slot[0].toLowerCase()}_line_${slot[1]}`;
+      const stat = s(`input_select.${key}_status`), sw = s(`switch.pump_controller_${key}`);
+      const walk = s('input_boolean.irrigation_walk_through_run') === 'on';
+      const ends = at('input_datetime.irrigation_run_ends', 'timestamp') * 1000;
+      const left = ends - Date.now();
+      const hm = ms => { const m = Math.round(Math.abs(ms) / 60000); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`; };
+      // Open = watering. Not open: a Skip / Error slot idles; a Ready line
+      // that is closed (run limit, closed by hand, never opened) is red.
+      const [kind, kcol] = sw === 'on' ? [walk ? 'walk' : 'full run', '#2196F3'] : gone(sw) ? ['board offline', '#F44336']
+                         : stat === 'Ready' ? ['closed', '#F44336'] : [`idle (${stat})`, '#999'];
+      rot = row([lab('Slot') + val(`${slot} <span style="font-size:13px;">${kind}</span>`, kcol),
+                 lab('Ends') + val(new Date(ends).toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}), '#ddd'),
+                 left < -60000 ? lab('Overdue') + val(hm(left), '#F44336') : lab('Time left') + val(hm(Math.max(0, left)), '#ddd')]);
+    }
+    return `${banner}${limit}
       <div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:8px;">
         <div style="color:${psCol};font-size:20px;font-weight:bold;text-align:left;">${ps}</div>
         <div style="color:#eee;font-size:30px;font-weight:bold;">${isNaN(psi) ? '--' : psi.toFixed(1)}<span style="font-size:14px;color:#888;"> psi</span></div>
       </div>
-      ${row([lab('Mode') + val(winter ? 'Winter' : auto ? 'Auto' : 'Manual', winter ? '#64B5F6' : auto ? '#4CAF50' : '#FF9800'),
+      ${rot}
+      ${row([lab('Mode') + val(winter ? 'Winter' : gone(al) ? 'Offline' : auto ? 'Auto' : 'Manual', winter ? '#64B5F6' : gone(al) ? '#F44336' : auto ? '#4CAF50' : '#FF9800'),
              lab('Today') + val(winter ? 'none' : sched.replace(/.*\\((.*)\\)/, '$1'), winter ? '#666' : '#ddd'),
              lab('Est flow') + val(est ? est.toFixed(0) + ' GPM' : '—', '#ddd')])}
       ${row([(running.length ? lab('Running') + val(running.join(', '), '#2196F3') : lab('Current (not running)') + val(curC || 'none', curC ? '#64B5F6' : '#666')),
@@ -228,15 +267,16 @@ STATUS_JS = <<~JS
       ${row([lab('Pump power') + val(isNaN(kw) ? '--' : kw.toFixed(2) + ' kW', kw > 1 ? '#4CAF50' : '#999'),
              (winter ? lab('Pump house') + val(temp + '°F', parseFloat(temp) <= 40 ? '#2196F3' : '#4CAF50')
                     : lab('Field flow') + val(isNaN(ff) ? '--' : ff.toFixed(0) + ' GPM', ff > 0 ? '#2196F3' : '#999')),
-             lab('Pump') + val(run ? 'Running' : 'Stopped', run ? '#4CAF50' : '#999')])}`;
+             lab('Pump') + val(pumpT, pumpC)])}`;
   ]]]
 JS
 
 status_card = {
   'type' => 'custom:button-card', 'template' => 'pm_tile', 'entity' => 'sensor.pump_monitor_pump_status',
   'triggers_update' => %w[sensor.pump_monitor_pump_status sensor.pump_monitor_pump_pressure binary_sensor.pump_monitor_pump_running
-                          input_boolean.irrigation_winter_mode switch.pump_controller_winter_lockout switch.pump_monitor_auto_lines sensor.irrigation_status input_select.irrigation_next_c_line sensor.pump_power_2
-                          sensor.pump_temp sensor.pump_monitor_field_flow binary_sensor.level_sensor_water_level_ok],
+                          input_boolean.irrigation_winter_mode switch.pump_controller_winter_lockout switch.home_controller_winter_lockout switch.pump_monitor_auto_lines sensor.irrigation_status input_select.irrigation_next_c_line sensor.pump_power_2
+                          sensor.pump_temp sensor.pump_monitor_field_flow binary_sensor.level_sensor_water_level_ok
+                          input_text.irrigation_run_slot input_datetime.irrigation_run_ends input_boolean.irrigation_walk_through_run sensor.pump_controller_field_run_limit],
   'styles' => { 'grid' => [{ 'grid-template-areas' => '"s"' }], 'custom_fields' => { 's' => [{ 'width' => '100%' }] } },
   'custom_fields' => { 's' => STATUS_JS },
   'tap_action' => { 'action' => 'none' },
@@ -297,7 +337,7 @@ c_btn = mode_button('C line swapped', 'mdi:swap-horizontal', '[[[ return false; 
 c_btn['variables'].merge!('color' => '#FF9800', 'center' => 'row2')
 a_btn = mode_button('Next A/B line', 'mdi:skip-next-circle', '[[[ return false; ]]]',
   { 'action' => 'perform-action', 'perform_action' => 'script.irrigation_next_auto_line' },
-  'Open the next Ready Field A/B line now and close the current one?', 6)
+  "Start the next A/B slot now and end the current one? (A Skip or Error line's slot idles: nothing opens.)", 6)
 a_btn['variables']['color'] = '#4CAF50'
 # Swap Primary CV (Casey 12-15): to clean the primary's strainer without
 # waiting for it to fail. In the button row after Next A/B line (12-15).
@@ -355,7 +395,9 @@ CV_JS = <<~JS
     // white-space:normal: with both CVs in error the two "clean strainer"
     // hints ran into each other on one line (12-16); now each wraps in its column.
     const sub = (t, col) => `<div style="color:${col || '#666'};font-size:11px;white-space:normal;">${t}</div>`;
-    const run = s('binary_sensor.pump_monitor_pump_running') === 'on';
+    const gone = v => v === 'unavailable' || v === 'unknown';   // no word from the board (ISSUES.md 10)
+    const pr = s('binary_sensor.pump_monitor_pump_running');
+    const run = pr === 'on';
     const prim = parseInt(s('sensor.pump_monitor_primary_cv'));
     const flowing = [];
     // Per CV: role (primary / secondary / ERROR), position, and what its meter
@@ -371,18 +413,22 @@ CV_JS = <<~JS
       const open = pos >= 25;
       let m;
       if (err) m = sub(`clean strainer ${i}, then Reset`, '#F44336');
+      else if (gone(pr)) m = sub('no word from the board', '#F44336');
       else if (!run) m = sub('meter idle (pump off)');
       else if (!open) m = sub(isNaN(flow) ? 'closed' : `closed, ${flow.toFixed(1)} GPM`);
+      else if (isNaN(flow)) m = sub('no meter reading', '#FF9800');   // missing data is not a measured zero
       else if (flow >= 1) { flowing.push(i); m = sub(`${flow.toFixed(1)} of ${(0.0923 * pos).toFixed(1)} GPM`, '#4CAF50'); }
-      else m = sub(`no flow (${isNaN(flow) ? '--' : flow.toFixed(1)} GPM)`, '#FF9800');   // red only once the board calls it an error
+      else m = sub(`no flow (${flow.toFixed(1)} GPM)`, '#FF9800');   // red only once the board calls it an error
       return lab(`CV${i}${role ? ' · ' + role : ''}`) +
         val(isNaN(pos) ? '--' : pos.toFixed(0) + ' %', err ? '#F44336' : pos > 0 ? '#4CAF50' : '#999') + m;
     };
     const c1 = cv(1), c2 = cv(2);
     // Recycle Status is a problem sensor: on = NOT proven.
-    const bad = s('binary_sensor.pump_monitor_recycle_status') === 'on';
+    const rs = s('binary_sensor.pump_monitor_recycle_status');
+    const bad = rs === 'on';
     const ff = parseFloat(s('sensor.pump_monitor_field_flow'));
-    const [rt, rc] = !run ? ['Pump off', '#999'] : bad ? ['NOT proven', '#F44336'] : flowing.length ? ['Proven', '#4CAF50'] : ['Checking', '#FF9800'];
+    const [rt, rc] = pr === 'unavailable' || rs === 'unavailable' ? ['Offline', '#F44336'] : gone(pr) || gone(rs) ? ['Unknown', '#FF9800']
+                   : !run ? ['Pump off', '#999'] : bad ? ['NOT proven', '#F44336'] : flowing.length ? ['Proven', '#4CAF50'] : ['Checking', '#FF9800'];
     return `<div style="color:#ccc;font-size:14px;text-align:center;margin-bottom:6px;">Recycle valves</div>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;padding:8px 0;border-top:1px solid #333;">
         <div>${c1}</div><div>${c2}</div>
@@ -454,6 +500,33 @@ main_sections = [
 ]
 
 # --- setup view --------------------------------------------------------------
+# The GPM a line is counted at (Casey 12-17: changing Heads did not move the
+# old "GPM (if Total GPM)" box, which is only the typed total). Read-only:
+# heads x the nozzle's rate, from Irrigation Status, i.e. irrigation.jinja
+# line_gpm - the number the estimates and the run log use. Hidden when the
+# Nozzle is "Total GPM": then the typed Total GPM box shows instead.
+def gpm_row(k, code)
+  { 'type' => 'conditional', 'conditions' => [{ 'condition' => 'state', 'entity' => "input_select.#{k}_nozzle", 'state_not' => 'Total GPM' }], 'row' =>
+  { 'type' => 'custom:button-card', 'entity' => 'sensor.irrigation_status', 'name' => 'GPM', 'icon' => 'mdi:water-pump',
+    'show_state' => false, 'tap_action' => { 'action' => 'none' },
+    'triggers_update' => ['sensor.irrigation_status', "input_number.#{k}_heads"],
+    'custom_fields' => { 'st' => <<~JS },
+      [[[
+        const g = (entity.attributes.gpm || {})['#{code}'];
+        if (g === undefined) return '--';
+        const h = parseFloat(states['input_number.#{k}_heads'].state);
+        return (h > 0 ? `${h} × ${(g / h).toFixed(1)} = ` : '') + g.toFixed(1) + ' gal/min';
+      ]]]
+    JS
+    'styles' => {
+      'card' => [{ 'padding' => '0' }, { 'border' => 'none' }, { 'box-shadow' => 'none' }, { 'background' => 'none' }, { 'min-height' => '40px' }],
+      'grid' => [{ 'grid-template-areas' => '"i n st"' }, { 'grid-template-columns' => '40px 1fr auto' }, { 'grid-template-rows' => 'min-content' }],
+      'icon' => [{ 'width' => '24px' }, { 'color' => 'var(--state-icon-color)' }],
+      'name' => [{ 'justify-self' => 'start' }, { 'padding-left' => '16px' }, { 'text-align' => 'left' }],
+      'custom_fields' => { 'st' => [{ 'justify-self' => 'end' }, { 'font-weight' => 'bold' }] }
+    } } }
+end
+
 def field_setup(field, n)
   rows = (1..n).flat_map do |i|
     k = "field_#{field.downcase}_line_#{i}"
@@ -461,7 +534,9 @@ def field_setup(field, n)
      { 'entity' => "input_select.#{k}_status", 'name' => 'Status' },
      { 'entity' => "input_select.#{k}_nozzle", 'name' => 'Nozzle' },
      { 'entity' => "input_number.#{k}_heads", 'name' => 'Heads' },
-     { 'entity' => "input_number.#{k}_gpm", 'name' => 'GPM (if Total GPM)' }] +
+     gpm_row(k, "#{field}#{i}"),
+     { 'type' => 'conditional', 'conditions' => [{ 'condition' => 'state', 'entity' => "input_select.#{k}_nozzle", 'state' => 'Total GPM' }],
+       'row' => { 'entity' => "input_number.#{k}_gpm", 'name' => 'Total GPM' } }] +
       # A/B open on the Auto Line Timer: each line its own run hours, and its
       # Friday walk-through minutes (12-16). Field C is moved by hand: neither.
       (field == 'C' ? [] : [{ 'entity' => "input_number.#{k}_run_hours", 'name' => 'Run Duration' },

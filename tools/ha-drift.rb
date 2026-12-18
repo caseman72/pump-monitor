@@ -96,7 +96,7 @@ KNOWN_MISSING = {
 }.freeze
 SERVICES = %w[turn_on turn_off toggle press set_valve_position open_valve close_valve select_option
               increment decrement reset set_value is_on is_off publish reload trigger
-              get_items add_item remove_item update_item].freeze
+              get_items add_item remove_item update_item set_datetime].freeze
 ID = /\b(?:sensor|binary_sensor|switch|input_boolean|input_number|input_select|input_text|input_datetime|
         input_button|automation|script|valve|button|number|select|counter|timer|todo)\.[a-z0-9_]+(?![\w$])/x
 registry = JSON.parse(remote('.storage/core.entity_registry'))['data']['entities'].map { |e| e['entity_id'] }

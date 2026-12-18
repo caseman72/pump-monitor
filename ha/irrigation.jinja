@@ -70,15 +70,14 @@
 {%- endmacro -%}
 
 {#- First line at or after the pointer whose Status is Ready ('' if none).
-    from_top: start at the top of the order instead of at the pointer;
-    start: start at this line instead; skip: pass over this line. -#}
-{%- macro next_ready(pointer, from_top=false, start='', skip='') -%}
+    from_top: start at the top of the order instead of at the pointer. -#}
+{%- macro next_ready(pointer, from_top=false) -%}
 {%- set order = rotation(pointer).split(',') -%}
-{%- set cur = start or states(pointer) -%}
+{%- set cur = states(pointer) -%}
 {%- set p = order.index(cur) if cur in order and not from_top else 0 -%}
 {%- set rot = order[p:] + order[:p] -%}
 {%- set ns = namespace(n='') -%}
-{%- for c in rot if ns.n == '' and c != skip and is_state('input_select.' ~ line_key(c) ~ '_status', 'Ready') -%}
+{%- for c in rot if ns.n == '' and is_state('input_select.' ~ line_key(c) ~ '_status', 'Ready') -%}
 {%- set ns.n = c -%}
 {%- endfor -%}
 {{- ns.n -}}
@@ -100,19 +99,24 @@
 {{- dusk <= t and t + timedelta(hours=hrs) <= as_datetime(state_attr('sun.sun', 'next_rising')) -}}
 {%- endmacro -%}
 
-{#- Where the run starts after the Friday walk (12-17): the Ready line that
+{#- THE RUN IS A FIXED CLOCK (Casey 12-17): every line in the run order has
+    its slot, Ready or not. A Ready line waters for its Run Duration; a Skip
+    or Error line's slot is spent idle for the same time (nothing open, the
+    CVs carry the pump). So one pass always takes the sum of the seven Run
+    Durations, a lone Ready line rests for the rest of the pass, and A4
+    keeps its hour whatever the other lines' Status is. -#}
+
+{#- Where the run starts after the Friday walk (12-17): the slot that
     brings A4's first full run into the dark soonest, counting back from A4
-    by Run Durations. All lines Ready = a 24 h pass, so A4 then stays at
-    night. '' = A4 not Ready or no dark start found: keep the pointer. -#}
+    by Run Durations (idle slots count). '' = A4 not Ready or no dark start
+    found: keep the pointer. -#}
 {%- macro run_start() -%}
-{%- set ns = namespace(r=[], h=0.0, best='') -%}
-{%- for c in rotation('input_select.irrigation_next_auto_line').split(',') if is_state('input_select.' ~ line_key(c) ~ '_status', 'Ready') -%}
-{%- set ns.r = ns.r + [c] -%}
-{%- endfor -%}
-{%- if 'A4' in ns.r -%}
-{%- set i = ns.r.index('A4') -%}
-{%- for k in range(ns.r | length) if ns.best == '' -%}
-{%- set s = ns.r[(i - k) % (ns.r | length)] -%}
+{%- set r = rotation('input_select.irrigation_next_auto_line').split(',') -%}
+{%- set ns = namespace(h=0.0, best='') -%}
+{%- if 'A4' in r and is_state('input_select.field_a_line_4_status', 'Ready') -%}
+{%- set i = r.index('A4') -%}
+{%- for k in range(r | length) if ns.best == '' -%}
+{%- set s = r[(i - k) % (r | length)] -%}
 {%- if k > 0 -%}{%- set ns.h = ns.h + states('input_number.' ~ line_key(s) ~ '_run_hours') | float(3) -%}{%- endif -%}
 {%- if a4_dark(now() + timedelta(hours=ns.h)) | trim == 'True' -%}{%- set ns.best = s -%}{%- endif -%}
 {%- endfor -%}
@@ -120,29 +124,53 @@
 {{- ns.best -}}
 {%- endmacro -%}
 
-{#- The run order's own next line, ignoring the dark rule: from run_start()
-    for the first full run after the walk, else from the pointer. -#}
+{#- The run order's own next slot, ignoring the dark rule: run_start() for
+    the first full run after the walk, else the pointer. -#}
 {%- macro run_plain() -%}
-{{- next_ready('input_select.irrigation_next_auto_line',
-      start=(run_start() if is_state('input_boolean.irrigation_walk_through_run', 'on') else '')) -}}
+{%- set p = 'input_select.irrigation_next_auto_line' -%}
+{%- set order = rotation(p).split(',') -%}
+{%- set s = run_start() if is_state('input_boolean.irrigation_walk_through_run', 'on') else '' -%}
+{{- s or (states(p) if states(p) in order else order[0]) -}}
 {%- endmacro -%}
 
-{#- The A/B line that opens next: from the walk order while Friday
-    walk-through lines are left, else from the run order. In the run, A4
-    is passed over in daylight (A4 Waiting for Dark goes on) and runs at
-    the first line change in the dark, ahead of the order (12-17). -#}
+{#- The Friday walk-through's next line ('' = no walk on: no lines left, or
+    none of them Ready). The walk passes over Skip and Error lines. -#}
+{%- macro walk_next() -%}
+{{- next_ready('input_select.irrigation_next_walk_line') if states('counter.irrigation_walk_through_lines_left') | int(0) > 0 else '' -}}
+{%- endmacro -%}
+
+{#- The A/B slot that starts next: the walk's next line while the Friday
+    walk-through is on, else the run order's slot - whatever its Status (a
+    Skip or Error slot idles). In the run, a Ready A4 is passed over in
+    daylight (A4 Waiting for Dark goes on) and runs at the first slot change
+    in the dark, ahead of the order (12-17). -#}
 {%- macro next_auto_line() -%}
-{%- if states('counter.irrigation_walk_through_lines_left') | int(0) > 0 -%}
-{{- next_ready('input_select.irrigation_next_walk_line') -}}
+{%- set w = walk_next() -%}
+{%- if w -%}{{- w -}}
 {%- else -%}
 {%- set dark = a4_dark() | trim == 'True' -%}
 {%- set plain = run_plain() -%}
-{%- if dark and plain != 'A4' and is_state('input_boolean.irrigation_a4_waiting', 'on') and is_state('input_select.field_a_line_4_status', 'Ready') -%}A4
-{%- elif dark or plain != 'A4' -%}{{- plain -}}
-{%- else -%}
-{{- next_ready('input_select.irrigation_next_auto_line', start=plain, skip='A4') -}}
+{%- set a4 = is_state('input_select.field_a_line_4_status', 'Ready') -%}
+{%- if dark and a4 and plain != 'A4' and is_state('input_boolean.irrigation_a4_waiting', 'on') -%}A4
+{%- elif dark or not a4 or plain != 'A4' -%}{{- plain -}}
+{%- else -%}{{- after('input_select.irrigation_next_auto_line', 'A4') -}}
 {%- endif -%}
 {%- endif -%}
+{%- endmacro -%}
+
+{#- The A/B line that will really open next: next_auto_line() if it is
+    Ready, else the first Ready line after it in its order ('' if none).
+    For the dashboard and the messages; idle slots in between still take
+    their time. -#}
+{%- macro next_open_line() -%}
+{%- set n = next_auto_line() -%}
+{%- set order = rotation('input_select.irrigation_next_auto_line').split(',') -%}
+{%- set p = order.index(n) if n in order else 0 -%}
+{%- set ns = namespace(n='') -%}
+{%- for c in order[p:] + order[:p] if ns.n == '' and is_state('input_select.' ~ line_key(c) ~ '_status', 'Ready') -%}
+{%- set ns.n = c -%}
+{%- endfor -%}
+{{- ns.n -}}
 {%- endmacro -%}
 
 {#- Schedule weekday (0 = Mon): the day turns at the change time

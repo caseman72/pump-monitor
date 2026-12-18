@@ -19,7 +19,9 @@ under `bench_pump_controller`.
 | `sensor.…_zones_elapsed` / `_zones_remaining` | Zones Elapsed / Zones Remaining | current Auto cycle |
 | `sensor.…_<line/zone>_total` | Field A Line N Total, Field B Line N Total, Pump Lawn Zone N Total | open time ever, kept on the board |
 | `switch.…_field_a_line_N`, `switch.…_field_b_line_N` | Field A Line N, Field B Line N | plain on/off field lines |
+| `sensor.…_field_run_limit` | Field Run Limit | the last line the board closed at its run limit (open longer than its Run Duration from HA + 1 h), e.g. `A3 closed after 4.0 h, 06-05 13:00`; `none` since boot. HA sends an ntfy when it changes |
 | `sensor.…_rtc_zone_N` | RTC Zone N | last Auto start of zone N |
+| `switch.…_winter_lockout` | Winter Lockout | on = nothing on this board can open (lines, zones; Auto, Manual, schedule), kept in flash. HA's Winter mode switch drives it; see "Winter" below |
 | `number.…_pump_lawn_zone_N_duration`, `switch.…_pump_lawn_zone_N_enabled` | (config) | Auto run length and in/out of the cycle |
 
 home-controller (`home_controller`): the same with `Home Lawn` for zones
@@ -70,8 +72,21 @@ with no timer. Any number can be open at once.
   is held and its state is restored. A power cut drops it for about a
   second.
 
+### Winter
+
+Both boards have a **Winter Lockout** switch (`switch.pump_controller_winter_lockout`,
+`switch.home_controller_winter_lockout`; Home Controller's since 2026-12-17).
+While it is on, every relay on that board is closed and stays closed: a
+**Zone N Manual** flipped on goes straight back off, and **All Zones** or the
+schedule counts down with no valve open. It survives reboots and flashes.
+HA's **Winter mode** switch turns both on and off together. If a board was
+offline at that moment, the Pump Monitor dashboard's winter banner turns
+red and names it; flip that board's Winter Lockout by hand.
+
 ### Blowout with the compressor
 
+0. Winter mode off (both lockouts go off; the lawn schedules come back on
+   too, so turn Winter mode on again when you're done).
 1. Turn off the HA schedule.
 2. Open **Zone 1 Manual** and blow it out until it runs dry.
 3. Open **Zone 2 Manual**, then close **Zone 1 Manual**. Never close the

@@ -2,20 +2,26 @@
 irrigation_next_auto_line:
   alias: Irrigation Next Auto Line
   icon: mdi:skip-next-circle
-  description: 'Open the next Ready auto line (Field A/B solenoid), keep the old one
-    open 15 s (no dead head while the solenoids swap), close the other auto lines,
-    then move the pointer past it. Lines whose Status is Skip or Error are passed
-    over. Order (12-17): the run order from the Irrigation Next Auto Line pointer,
-    set on Pump Monitor''s Schedule page (script.irrigation_apply_order). Called by
-    the auto-line timer, the no-flow check and the Auto hand-over. Does nothing in
-    winter mode. Friday walk-through (12-16): while Walk-through Lines Left > 0 the
-    line comes from the walk order and its own pointer, runs its Walk Minutes (not
-    its Run Hours), and the count drops by one; the run pointer stays put. A4 at night
-    (chickens, Casey 12-08/12-17): in the run, A4''s full runs start only between
-    sunset and sunrise minus its Run Duration. In daylight A4 is passed over (A4 Waiting
-    for Dark on) and it runs at the first line change in the dark, ahead of the order,
-    without moving the pointer. The first full run after the walk starts at the line
-    that brings A4 into the dark soonest (irrigation.jinja run_start).'
+  description: 'Start the next slot of the Field A/B rotation. The run is a fixed
+    clock (Casey 12-17): every line in the run order has its slot. A Ready line opens
+    for its Run Duration, the old line stays open 15 s (no dead head while the solenoids
+    swap) and the other auto lines close. A Skip or Error line''s slot is spent idle
+    for the same time: every auto line closes and the CVs carry the pump. So a lone
+    Ready line rests for the rest of the pass and A4 keeps its hour. Each slot writes
+    its line to Irrigation Run Slot and its end to Irrigation Run Ends BEFORE a relay
+    moves; the Auto Line Timer starts the next slot from that time, so the same line
+    twice in a row, an HA restart or a reload cannot lose a run''s end. Order: the
+    run order from the Irrigation Next Auto Line pointer, set on Pump Monitor''s Schedule
+    page (script.irrigation_apply_order). Called by the Auto Line Timer and the Auto
+    hand-over. Does nothing in winter mode. Friday walk-through (12-16): while Walk-through
+    Lines Left > 0 the line comes from the walk order and its own pointer (Skip and
+    Error lines are passed over, no idle slot), runs its Walk Minutes, and the count
+    drops by one; the run pointer stays put. A4 at night (chickens, Casey 12-08/12-17):
+    A4''s full runs start only between sunset and sunrise minus its Run Duration.
+    In daylight a Ready A4 is passed over (A4 Waiting for Dark on) and it runs at
+    the first slot change in the dark, ahead of the order, without moving the pointer.
+    The first full run after the walk starts at the slot that brings A4 into the dark
+    soonest (irrigation.jinja run_start).'
   mode: single
   sequence:
   - condition: state
@@ -23,56 +29,21 @@ irrigation_next_auto_line:
     state: 'off'
     note: 'Winter mode: do nothing (Casey 12-14).'
   - variables:
-      walk: '{{ states(''counter.irrigation_walk_through_lines_left'') | int(0) >
-        0 }}'
-      nxt: '{% from ''irrigation.jinja'' import next_auto_line %}{{ next_auto_line()
-        }}'
-      plain: '{% from ''irrigation.jinja'' import run_plain %}{{ '''' if walk else
-        run_plain() }}'
-      pointer: '{{ ''input_select.irrigation_next_walk_line'' if walk else ''input_select.irrigation_next_auto_line''
-        }}'
-      out_of_turn: '{{ not walk and nxt == ''A4'' and plain != ''A4'' }}'
-      passed: '{{ not walk and plain == ''A4'' and nxt != ''A4'' }}'
+      walk: "{% from 'irrigation.jinja' import walk_next %}{{ walk_next() != '' }}"
+      nxt: "{% from 'irrigation.jinja' import next_auto_line %}{{ next_auto_line() }}"
+      plain: "{% from 'irrigation.jinja' import run_plain %}{{ '' if walk else run_plain() }}"
+      pointer: "{{ 'input_select.irrigation_next_walk_line' if walk else 'input_select.irrigation_next_auto_line' }}"
+      out_of_turn: "{{ not walk and nxt == 'A4' and plain != 'A4' }}"
+      passed: "{{ not walk and plain == 'A4' and nxt != 'A4' }}"
+      key: "{% from 'irrigation.jinja' import line_key %}{{ line_key(nxt) }}"
+      ent: "{% from 'irrigation.jinja' import line_entity %}{{ line_entity(nxt) }}"
+      ready: "{{ is_state('input_select.' ~ key ~ '_status', 'Ready') }}"
+      minutes: "{{ states('input_number.' ~ key ~ '_walk_minutes') | float(25) if walk else states('input_number.' ~ key ~ '_run_hours') | float(4) * 60 }}"
     note: 'Read before anything changes: run_plain() looks at Walk-through Run to
       pick the first full run after the walk.'
   - if:
     - condition: template
-      value_template: '{{ nxt == '''' }}'
-    then:
-    - if:
-      - condition: template
-        value_template: '{{ not walk }}'
-      - condition: state
-        entity_id: input_select.field_a_line_4_status
-        state: Ready
-      then:
-      - action: input_boolean.turn_on
-        target:
-          entity_id: input_boolean.irrigation_a4_waiting
-      - action: ntfy.publish
-        target:
-          entity_id: notify.home_casey
-        data:
-          title: "\U0001F319 A4 waits for dark"
-          message: A4 is the only Ready auto line and it runs only after sunset. Nothing
-            opens until then; the CVs carry the pump. {{ now().strftime('%-I:%M %p')
-            }}
-      - stop: Only A4 is Ready; it waits for dark
-    - action: ntfy.publish
-      target:
-        entity_id: notify.home_casey
-      data:
-        title: ⚠️ No auto line Ready
-        message: Every Field A/B line is Skip or Error - nothing to open. The CVs
-          carry the pump. {{ now().strftime('%-I:%M %p') }}
-    - stop: No auto line is Ready
-  - variables:
-      ent: '{% from ''irrigation.jinja'' import line_entity %}{{ line_entity(nxt)
-        }}'
-  - if:
-    - condition: numeric_state
-      entity_id: counter.irrigation_walk_through_lines_left
-      above: 0
+      value_template: '{{ walk }}'
     then:
     - action: input_boolean.turn_on
       target:
@@ -84,20 +55,25 @@ irrigation_next_auto_line:
     - action: input_boolean.turn_off
       target:
         entity_id: input_boolean.irrigation_walk_through_run
-    note: 'Friday walk-through (Casey 12-16): while lines are left, this line runs
-      its Walk Minutes (the Auto Line Timer reads Walk-through Run). Set before the
-      line opens: the timer reads it then.'
-  - action: switch.turn_on
+    - action: counter.reset
+      target:
+        entity_id: counter.irrigation_walk_through_lines_left
+    note: 'Friday walk-through (Casey 12-16): Walk-through Run marks this slot as
+      a walk. The count is cleared once the walk is over (also when lines are left
+      but none of them is Ready any more).'
+  - action: input_text.set_value
     target:
-      entity_id: '{{ ent }}'
-  - delay:
-      seconds: 15
-  - action: switch.turn_off
+      entity_id: input_text.irrigation_run_slot
+    data:
+      value: '{{ nxt }}'
+  - action: input_datetime.set_datetime
     target:
-      entity_id: '{{ [''switch.pump_controller_field_a_line_1'', ''switch.pump_controller_field_a_line_2'',
-        ''switch.pump_controller_field_a_line_3'', ''switch.pump_controller_field_a_line_4'',
-        ''switch.pump_controller_field_b_line_1'', ''switch.pump_controller_field_b_line_2'',
-        ''switch.pump_controller_field_b_line_3''] | reject(''eq'', ent) | list }}'
+      entity_id: input_datetime.irrigation_run_ends
+    data:
+      timestamp: '{{ now().timestamp() + minutes * 60 }}'
+    note: 'The books first, the relays after: a restart in the 15 s below leaves two
+      lines open (the Auto Line Timer closes the old one when HA is back) but never
+      a run without an end or a line that runs twice.'
   - if:
     - condition: template
       value_template: '{{ not out_of_turn }}'
@@ -106,8 +82,7 @@ irrigation_next_auto_line:
       target:
         entity_id: '{{ pointer }}'
       data:
-        option: '{% from ''irrigation.jinja'' import after %}{{ after(pointer, nxt)
-          }}'
+        option: "{% from 'irrigation.jinja' import after %}{{ after(pointer, nxt) }}"
     note: 'A4 run out of turn (it waited for dark): the order carries on from where
       it was.'
   - choose:
@@ -120,12 +95,54 @@ irrigation_next_auto_line:
           entity_id: input_boolean.irrigation_a4_waiting
     - conditions:
       - condition: template
-        value_template: '{{ nxt == ''A4'' }}'
+        value_template: "{{ nxt == 'A4' }}"
       sequence:
       - action: input_boolean.turn_off
         target:
           entity_id: input_boolean.irrigation_a4_waiting
-    note: 'A4 passed over in daylight: it waits for dark. A4 opened: nothing owed.'
+    note: 'A4 passed over in daylight: it waits for dark. A4''s own slot or A4 opened:
+      nothing owed.'
+  - if:
+    - condition: template
+      value_template: '{{ ready }}'
+    then:
+    - action: switch.turn_on
+      target:
+        entity_id: '{{ ent }}'
+    - delay:
+        seconds: 15
+    - action: switch.turn_off
+      target:
+        entity_id: "{{ ['switch.pump_controller_field_a_line_1', 'switch.pump_controller_field_a_line_2',
+          'switch.pump_controller_field_a_line_3', 'switch.pump_controller_field_a_line_4',
+          'switch.pump_controller_field_b_line_1', 'switch.pump_controller_field_b_line_2',
+          'switch.pump_controller_field_b_line_3'] | reject('eq', ent) | list }}"
+    else:
+    - action: switch.turn_off
+      target:
+        entity_id:
+        - switch.pump_controller_field_a_line_1
+        - switch.pump_controller_field_a_line_2
+        - switch.pump_controller_field_a_line_3
+        - switch.pump_controller_field_a_line_4
+        - switch.pump_controller_field_b_line_1
+        - switch.pump_controller_field_b_line_2
+        - switch.pump_controller_field_b_line_3
+      note: 'An idle slot (this line is Skip or Error): nothing open, the primary
+        CV at 50 % carries the pump (Pump Monitor holds it there while Auto Lines
+        is on).'
+    - if:
+      - condition: template
+        value_template: "{% from 'irrigation.jinja' import next_open_line %}{{ next_open_line() == '' }}"
+      then:
+      - action: ntfy.publish
+        target:
+          entity_id: notify.home_casey
+        data:
+          title: ⚠️ No auto line Ready
+          message: Every Field A/B line is Skip or Error - nothing opens, the CVs
+            carry the pump. The rotation keeps its clock ({{ nxt }} slot idle until
+            {{ (now() + timedelta(minutes=minutes)).strftime('%-I:%M %p') }}).
 irrigation_start_c_line:
   alias: Irrigation Start C Line
   icon: mdi:hand-water

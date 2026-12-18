@@ -6,6 +6,13 @@
 # Relays: PCA9557 I2C expander @ 0x1A -> ULN2003 (IO1..IO6). Same board/
 # pinout as pump-monitor / pump-controller.
 #
+# WINTER LOCKOUT (2026-12-17, the same as pump-controller's): every relay
+#   sits behind a gate (rel_lawnN, what Auto and Hand use) in front of the
+#   real relay (relay_lawnN). With the "Winter Lockout" switch on, no gate
+#   turns on - HA, dashboard, the lawn schedule, Hand zones - so the 24 VAC
+#   common can stay connected all winter. Saved in flash. HA's Winter mode
+#   switch (via the Winter mode automation) drives it. Turn it off for the blowout.
+#
 # Upload:  ./upload.sh home-controller.yaml
 #          (targets DEVICE_IP_HOME_CONTROLLER from secrets.h;
 #           DRY_RUN=1 ./upload.sh home-controller.yaml prints the target)
@@ -70,6 +77,13 @@ esphome:
           if (!id(lawn_hand3).state && id(rel_lawn3).state) id(rel_lawn3).turn_off();
           if (!id(lawn_hand4).state && id(rel_lawn4).state) id(rel_lawn4).turn_off();
           if (id(lawn_hand1).state || id(lawn_hand2).state || id(lawn_hand3).state || id(lawn_hand4).state) id(lawn_standby).turn_on();
+      # Winter Lockout restored on: nothing stays open (belt and braces - the
+      # lockout closed and saved every relay when it went on).
+      - lambda: |-
+          if (id(winter_lockout).state) {
+            id(relay_lawn1).turn_off(); id(relay_lawn2).turn_off(); id(relay_lawn3).turn_off(); id(relay_lawn4).turn_off();
+            ESP_LOGW("winter", "Winter Lockout is on - every zone held closed");
+          }
 
 esp32:
   board: esp32-c6-devkitc-1
@@ -122,7 +136,7 @@ pca9554:   # PCA9557 - same register map; relays on IO1..IO6 (IO0 skipped)
 # the "Zone N" switches; see "Two modes" below.
 switch:
   - platform: gpio
-    id: rel_lawn1
+    id: relay_lawn1
     internal: true
     restore_mode: RESTORE_DEFAULT_OFF   # on_boot closes it unless open by hand
     pin: {pca9554: relay_expander, number: 1, mode: OUTPUT}
@@ -135,7 +149,7 @@ switch:
                 id: rtc_stamp
                 zone: 1
   - platform: gpio
-    id: rel_lawn2
+    id: relay_lawn2
     internal: true
     restore_mode: RESTORE_DEFAULT_OFF   # on_boot closes it unless open by hand
     pin: {pca9554: relay_expander, number: 2, mode: OUTPUT}
@@ -148,7 +162,7 @@ switch:
                 id: rtc_stamp
                 zone: 2
   - platform: gpio
-    id: rel_lawn3
+    id: relay_lawn3
     internal: true
     restore_mode: RESTORE_DEFAULT_OFF   # on_boot closes it unless open by hand
     pin: {pca9554: relay_expander, number: 3, mode: OUTPUT}
@@ -161,7 +175,7 @@ switch:
                 id: rtc_stamp
                 zone: 3
   - platform: gpio
-    id: rel_lawn4
+    id: relay_lawn4
     internal: true
     restore_mode: RESTORE_DEFAULT_OFF   # on_boot closes it unless open by hand
     pin: {pca9554: relay_expander, number: 4, mode: OUTPUT}
@@ -173,6 +187,66 @@ switch:
             - script.execute:
                 id: rtc_stamp
                 zone: 4
+  - platform: template   # gate: Winter Lockout refuses on (the relay never closes)
+    id: rel_lawn1
+    internal: true
+    restore_mode: DISABLED   # the relay restores itself; never act at boot
+    lambda: 'return id(relay_lawn1).state;'
+    turn_on_action:
+      - if:
+          condition:
+            switch.is_on: winter_lockout
+          then:
+            - logger.log: {level: WARN, format: "Home Lawn Zone 1: Winter Lockout is on - not opened"}
+          else:
+            - switch.turn_on: relay_lawn1
+    turn_off_action:
+      - switch.turn_off: relay_lawn1
+  - platform: template   # gate: Winter Lockout refuses on (the relay never closes)
+    id: rel_lawn2
+    internal: true
+    restore_mode: DISABLED   # the relay restores itself; never act at boot
+    lambda: 'return id(relay_lawn2).state;'
+    turn_on_action:
+      - if:
+          condition:
+            switch.is_on: winter_lockout
+          then:
+            - logger.log: {level: WARN, format: "Home Lawn Zone 2: Winter Lockout is on - not opened"}
+          else:
+            - switch.turn_on: relay_lawn2
+    turn_off_action:
+      - switch.turn_off: relay_lawn2
+  - platform: template   # gate: Winter Lockout refuses on (the relay never closes)
+    id: rel_lawn3
+    internal: true
+    restore_mode: DISABLED   # the relay restores itself; never act at boot
+    lambda: 'return id(relay_lawn3).state;'
+    turn_on_action:
+      - if:
+          condition:
+            switch.is_on: winter_lockout
+          then:
+            - logger.log: {level: WARN, format: "Home Lawn Zone 3: Winter Lockout is on - not opened"}
+          else:
+            - switch.turn_on: relay_lawn3
+    turn_off_action:
+      - switch.turn_off: relay_lawn3
+  - platform: template   # gate: Winter Lockout refuses on (the relay never closes)
+    id: rel_lawn4
+    internal: true
+    restore_mode: DISABLED   # the relay restores itself; never act at boot
+    lambda: 'return id(relay_lawn4).state;'
+    turn_on_action:
+      - if:
+          condition:
+            switch.is_on: winter_lockout
+          then:
+            - logger.log: {level: WARN, format: "Home Lawn Zone 4: Winter Lockout is on - not opened"}
+          else:
+            - switch.turn_on: relay_lawn4
+    turn_off_action:
+      - switch.turn_off: relay_lawn4
 
   # ---- Two modes: Auto and Hand ----
   # Auto = the sprinkler: the main switch (schedule; on = full cycle, off =
@@ -283,12 +357,18 @@ switch:
     lambda: 'return id(rel_lawn1).state;'
     turn_on_action:
       - if:
-          condition:   # Auto is running: no hand opening (stop it first)
-            lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+          condition:
+            switch.is_on: winter_lockout
           then:
-            - logger.log: "Zone 1: Auto is running - stop it before opening by hand"
+            - logger.log: {level: WARN, format: "Zone 1: Winter Lockout is on - not opened"}
           else:
-            - switch.turn_on: lawn_hand1
+            - if:
+                condition:   # Auto is running: no hand opening (stop it first)
+                  lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+                then:
+                  - logger.log: "Zone 1: Auto is running - stop it before opening by hand"
+                else:
+                  - switch.turn_on: lawn_hand1
     turn_off_action:
       - if:
           condition:
@@ -327,12 +407,18 @@ switch:
     lambda: 'return id(rel_lawn2).state;'
     turn_on_action:
       - if:
-          condition:   # Auto is running: no hand opening (stop it first)
-            lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+          condition:
+            switch.is_on: winter_lockout
           then:
-            - logger.log: "Zone 2: Auto is running - stop it before opening by hand"
+            - logger.log: {level: WARN, format: "Zone 2: Winter Lockout is on - not opened"}
           else:
-            - switch.turn_on: lawn_hand2
+            - if:
+                condition:   # Auto is running: no hand opening (stop it first)
+                  lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+                then:
+                  - logger.log: "Zone 2: Auto is running - stop it before opening by hand"
+                else:
+                  - switch.turn_on: lawn_hand2
     turn_off_action:
       - if:
           condition:
@@ -371,12 +457,18 @@ switch:
     lambda: 'return id(rel_lawn3).state;'
     turn_on_action:
       - if:
-          condition:   # Auto is running: no hand opening (stop it first)
-            lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+          condition:
+            switch.is_on: winter_lockout
           then:
-            - logger.log: "Zone 3: Auto is running - stop it before opening by hand"
+            - logger.log: {level: WARN, format: "Zone 3: Winter Lockout is on - not opened"}
           else:
-            - switch.turn_on: lawn_hand3
+            - if:
+                condition:   # Auto is running: no hand opening (stop it first)
+                  lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+                then:
+                  - logger.log: "Zone 3: Auto is running - stop it before opening by hand"
+                else:
+                  - switch.turn_on: lawn_hand3
     turn_off_action:
       - if:
           condition:
@@ -415,12 +507,18 @@ switch:
     lambda: 'return id(rel_lawn4).state;'
     turn_on_action:
       - if:
-          condition:   # Auto is running: no hand opening (stop it first)
-            lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+          condition:
+            switch.is_on: winter_lockout
           then:
-            - logger.log: "Zone 4: Auto is running - stop it before opening by hand"
+            - logger.log: {level: WARN, format: "Zone 4: Winter Lockout is on - not opened"}
           else:
-            - switch.turn_on: lawn_hand4
+            - if:
+                condition:   # Auto is running: no hand opening (stop it first)
+                  lambda: 'return id(lawn_main).state && !id(lawn_standby).state;'
+                then:
+                  - logger.log: "Zone 4: Auto is running - stop it before opening by hand"
+                else:
+                  - switch.turn_on: lawn_hand4
     turn_off_action:
       - if:
           condition:
@@ -433,6 +531,32 @@ switch:
                   lambda: 'return id(rel_lawn4).state && id(lawn_main).state && !id(lawn_standby).state;'
                 then:
                   - sprinkler.shutdown: lawn_controller
+
+  # WINTER LOCKOUT (the same as pump-controller's; Casey 2026-12-14: "when I
+  # hook up the 24VAC ... nothing should turn them on in the winter"). On:
+  # every relay closes now, and no path can open one - HA, the dashboard,
+  # the lawn schedule, Hand zones - until it is turned off. Kept in flash:
+  # survives reboots, OTA and HA outages. HA's Winter mode switch drives
+  # it both ways. Blowout needs the lawn zones: turn it off for that.
+  - platform: template
+    name: "Winter Lockout"
+    id: winter_lockout
+    icon: "mdi:snowflake-alert"
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - sprinkler.shutdown: lawn_controller
+      - switch.turn_off: lawn_hand1
+      - switch.turn_off: lawn_hand2
+      - switch.turn_off: lawn_hand3
+      - switch.turn_off: lawn_hand4
+      - lambda: |-
+          id(relay_lawn1).turn_off(); id(relay_lawn2).turn_off(); id(relay_lawn3).turn_off(); id(relay_lawn4).turn_off();
+          ESP_LOGW("winter", "Winter Lockout ON - every zone closed, none can open");
+    turn_off_action:
+      - logger.log: {level: WARN, tag: winter, format: "Winter Lockout OFF - zones can open again"}
+    on_state:   # save now: a reset within 60 s must not restore the old state
+      - lambda: global_preferences->sync();
 
 time:
   - platform: ds1307          # the DS3231 at 0x68 - register-compatible

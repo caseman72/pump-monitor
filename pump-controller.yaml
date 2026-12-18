@@ -60,6 +60,18 @@
 #   24 VAC common can stay connected all winter. Saved in flash. HA's
 #   Winter mode switch (via the Winter mode automation) drives it. Turn it off for the blowout.
 #
+# RUN LIMIT (2026-12-17, ISSUES.md 04): a Field A/B line open longer than its
+#   Run Duration + 1 h is closed HERE, whoever opened it and whether or not
+#   HA is there (HA's rotation ends a run at its Run Duration; this is the
+#   backstop for a lost HA, a lost network, or a line opened by hand and
+#   forgotten). The Run Duration is HA's own setting, read over the API
+#   (input_number.field_<a|b>_line_<n>_run_hours) and capped at
+#   field_<a|b>_run_max_h; until HA has sent it (a boot with HA down) that
+#   cap applies. The time open is counted on the RELAY and kept in flash, so
+#   a reboot does not start it over and switching an open line "on" again
+#   does not extend it. A trip shows on "Field Run Limit" (HA notifies).
+#   Not enforced while an unload holds lines open. Lawn zones: not covered.
+#
 # Upload:  ./upload.sh pump-controller.yaml
 #          (targets DEVICE_IP_PUMP_CONTROLLER from secrets.h;
 #           DRY_RUN=1 ./upload.sh pump-controller.yaml prints the target)
@@ -76,6 +88,13 @@ substitutions:
   # Longest Pump Monitor's unload request is honoured (its unload is <= 60 s
   # plus a 30 s wind-down); a request stuck on longer is dropped.
   unload_cap_s: "300"
+  # Field line run limit: Run Duration (from HA) + run_limit_extra_h. The
+  # max values cap what HA can ask for and stand in until HA has sent the
+  # setting (Field A flooded boxes 1 and 2 at 12 h, 2026-09-28; HA's helpers
+  # allow A up to 4 h, B up to 8 h). Hours; spliced raw into C++.
+  run_limit_extra_h: "1"
+  field_a_run_max_h: "4"
+  field_b_run_max_h: "8"
   wifi_ssid: "PLACEHOLDER"
   wifi_password: "PLACEHOLDER"
   ap_password: "PLACEHOLDER"
@@ -112,6 +131,9 @@ esphome:
       - script.execute:
           id: rtc_publish
           zone: 2
+      - text_sensor.template.publish:
+          id: run_limit_text
+          state: "none"
       # Hand mode after a reboot: hand-opened zones stay open (restored);
       # any other relay still on (an interrupted Auto run) is closed.
       - lambda: |-
@@ -644,6 +666,36 @@ globals:
     type: uint32_t
     restore_value: true
     initial_value: '0'
+  # ---- Run limit: seconds the relay has been on WITHOUT a break (0 while
+  # off). Kept in flash like the totals, so a reboot carries on counting.
+  - id: open_run_field_a_line_1   # seconds open this run; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_run_field_a_line_2   # seconds open this run; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_run_field_a_line_3   # seconds open this run; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_run_field_a_line_4   # seconds open this run; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_run_field_b_line_1   # seconds open this run; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_run_field_b_line_2   # seconds open this run; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: open_run_field_b_line_3   # seconds open this run; kept in flash
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
   - id: rtc_boot_time
     type: std::string
     initial_value: '"(not read)"'
@@ -678,11 +730,17 @@ globals:
     initial_value: "false"
   # Unload: active, the lines 1-3 that were on before (bit 0-2), start time,
   # and "blocked" = capped while the request is still on (wait for it to drop).
+  # active and saved are kept in flash (2026-12-17, ISSUES.md 05): the relays
+  # restore themselves after a reboot, so without the snapshot a reboot in
+  # mid-unload would take the three held-open lines for the state to go
+  # back to and leave them open.
   - id: unload_active
     type: bool
+    restore_value: true
     initial_value: "false"
   - id: unload_saved
     type: int
+    restore_value: true
     initial_value: "0"
   - id: unload_since
     type: uint32_t
@@ -715,9 +773,26 @@ interval:
   # switch on (its Pump Shutdown unload: 52.9 -> 25 psi in 8 s), then put
   # each line back as it was. A request older than unload_cap_s is dropped
   # and ignored until it clears.
+  # After a reboot in mid-unload (active restored from flash) it carries on:
+  # still asked -> keep holding, for up to unload_cap_s more; no longer asked
+  # -> put the lines back as they were before the unload.
   - interval: 1s
     then:
       - lambda: |-
+          // The first 5 s after boot: the hard line's 1 s filter has not
+          // settled, and a restored unload must not release on that.
+          if (millis() < 5000) return;
+          static bool logged = false, flush = false;
+          if (!logged) {
+            logged = true;
+            if (id(unload_active))
+              ESP_LOGW("unload", "Rebooted in mid-unload - carrying on (lines 1-3 were %d%d%d before it)",
+                       id(unload_saved) & 1, (id(unload_saved) >> 1) & 1, (id(unload_saved) >> 2) & 1);
+          }
+          // Write a changed snapshot to flash now, not within 60 s. One tick
+          // late on purpose: the globals hand their new value over in loop().
+          if (flush) { flush = false; global_preferences->sync(); }
+          bool was_active = id(unload_active);
           bool req = id(unload_hardline).state || id(unload_ha).state;
           if (!req) id(unload_blocked) = false;
           if (req && !id(unload_active) && !id(unload_blocked)) {
@@ -743,8 +818,11 @@ interval:
             ESP_LOGW("unload", "UNLOAD released - Field A lines 1-3 back to %d%d%d",
                      id(unload_saved) & 1, (id(unload_saved) >> 1) & 1, (id(unload_saved) >> 2) & 1);
           }
+          if (id(unload_active) != was_active) flush = true;
 
-  # Open-time counters: +1 s per second a relay is on.
+  # Open-time counters: +1 s per second a relay is on. The seven field lines
+  # also count this run (0 again once the relay is off) for the RUN LIMIT
+  # (see the header): past Run Duration + run_limit_extra_h the line is closed.
   - interval: 1s
     then:
       - lambda: |-
@@ -752,6 +830,34 @@ interval:
           uint32_t *total[9] = {&id(open_total_field_a_line_1), &id(open_total_field_a_line_2), &id(open_total_field_a_line_3), &id(open_total_field_a_line_4), &id(open_total_field_b_line_1), &id(open_total_field_b_line_2), &id(open_total_field_b_line_3), &id(open_total_pump_lawn_zone_1), &id(open_total_pump_lawn_zone_2)};
           for (int i = 0; i < 9; i++)
             if (sw[i]->state) (*total[i])++;
+          static const char *const line[7] = {"A1", "A2", "A3", "A4", "B1", "B2", "B3"};
+          uint32_t *run[7] = {&id(open_run_field_a_line_1), &id(open_run_field_a_line_2), &id(open_run_field_a_line_3), &id(open_run_field_a_line_4), &id(open_run_field_b_line_1), &id(open_run_field_b_line_2), &id(open_run_field_b_line_3)};
+          sensor::Sensor *set[7] = {id(run_hours_field_a_line_1), id(run_hours_field_a_line_2), id(run_hours_field_a_line_3), id(run_hours_field_a_line_4), id(run_hours_field_b_line_1), id(run_hours_field_b_line_2), id(run_hours_field_b_line_3)};
+          static uint32_t logged_s[7] = {0, 0, 0, 0, 0, 0, 0};
+          for (int i = 0; i < 7; i++) {
+            float max_h = i < 4 ? ${field_a_run_max_h} : ${field_b_run_max_h};
+            float h = set[i]->state;                       // NAN until HA has sent it
+            bool from_ha = !std::isnan(h);
+            if (!from_ha || h > max_h) h = max_h;
+            if (h < 0.0f) h = 0.0f;
+            uint32_t limit_s = (uint32_t) ((h + ${run_limit_extra_h}) * 3600.0f);
+            if (limit_s != logged_s[i]) {                  // the limit in force, in the log whenever it changes
+              logged_s[i] = limit_s;
+              ESP_LOGI("limit", "%s run limit %.1f h (%s %.1f h + %d h)", line[i], limit_s / 3600.0f,
+                       from_ha ? "Run Duration from HA" : "HA has not sent a Run Duration: max", h, ${run_limit_extra_h});
+            }
+            if (!sw[i]->state) { *run[i] = 0; continue; }
+            (*run[i])++;
+            if (*run[i] <= limit_s || id(unload_active)) continue;   // an unload holds its lines; checked again after it
+            sw[i]->turn_off();
+            char when[16] = "";
+            auto t = id(rtc_time).now();
+            if (t.is_valid()) snprintf(when, sizeof(when), ", %02d-%02d %02d:%02d", t.month, t.day_of_month, t.hour, t.minute);
+            char msg[64];
+            snprintf(msg, sizeof(msg), "%s closed after %.1f h%s", line[i], limit_s / 3600.0f, when);
+            id(run_limit_text).publish_state(msg);
+            ESP_LOGE("limit", "RUN LIMIT: %s open %u s (Run Duration %.1f h + %d h) - closed", line[i], (unsigned) *run[i], h, ${run_limit_extra_h});
+          }
   - interval: 500ms
     then:
       - lambda: |-
@@ -860,6 +966,35 @@ sprinkler:
         valve_switch_id: lawn_valve2   # gated by Manual
 
 sensor:
+  # --- Run Duration per field line, from HA, for the RUN LIMIT (header) ---
+  - platform: homeassistant
+    id: run_hours_field_a_line_1
+    entity_id: input_number.field_a_line_1_run_hours
+    internal: true
+  - platform: homeassistant
+    id: run_hours_field_a_line_2
+    entity_id: input_number.field_a_line_2_run_hours
+    internal: true
+  - platform: homeassistant
+    id: run_hours_field_a_line_3
+    entity_id: input_number.field_a_line_3_run_hours
+    internal: true
+  - platform: homeassistant
+    id: run_hours_field_a_line_4
+    entity_id: input_number.field_a_line_4_run_hours
+    internal: true
+  - platform: homeassistant
+    id: run_hours_field_b_line_1
+    entity_id: input_number.field_b_line_1_run_hours
+    internal: true
+  - platform: homeassistant
+    id: run_hours_field_b_line_2
+    entity_id: input_number.field_b_line_2_run_hours
+    internal: true
+  - platform: homeassistant
+    id: run_hours_field_b_line_3
+    entity_id: input_number.field_b_line_3_run_hours
+    internal: true
   # --- Open time per line/zone (see the open_* globals) ---
   - platform: template
     name: "Field A Line 1 Total"
@@ -1006,6 +1141,14 @@ text_sensor:
     ssid:
       name: "WiFi Network"
       entity_category: diagnostic
+
+  # The last line the RUN LIMIT closed, e.g. "A3 closed after 4.0 h, 05-14
+  # 02:10"; "none" since boot. HA's Auto Line Timer notifies on a change.
+  - platform: template
+    name: "Field Run Limit"
+    id: run_limit_text
+    icon: "mdi:timer-alert-outline"
+    update_interval: never
 
   # ---- Zone start stamps ----
   # Stamped from the RTC-backed clock every time a zone relay energizes

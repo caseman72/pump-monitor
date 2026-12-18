@@ -10,7 +10,8 @@
     Closing always happens (also in winter mode, e.g. Auto then Manual must close
     a line opened by Next A/B line - Casey 12-14); opening/marking the next line is
     skipped in winter mode, so Winter Mode turning Auto Lines OFF never marks a C
-    line.'
+    line. Closing the auto lines also clears Irrigation Run Slot (12-17): the rotation
+    is over until the next Auto hand-over.'
   triggers:
   - trigger: event
     event_type: esphome.pump_monitor_lines
@@ -58,6 +59,13 @@
           - switch.pump_controller_field_b_line_1
           - switch.pump_controller_field_b_line_2
           - switch.pump_controller_field_b_line_3
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.irrigation_run_slot
+        data:
+          value: ''
+        note: 'The rotation is over: no slot, so the Auto Line Timer has nothing to
+          end (12-17).'
       - if:
         - condition: state
           entity_id: input_boolean.irrigation_winter_mode
@@ -208,6 +216,13 @@
         note: 'Friday walk-through (Casey 12-16): every Ready A/B line runs its Walk
           Minutes once, in the walk order from the top (12-17), then the full Run
           Hours start in the run order.'
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.irrigation_run_slot
+        data:
+          value: ''
+        note: 'No slot until the Auto hand-over starts one: the Auto Line Timer must
+          not catch up a slot left over from an earlier weekend (12-17).'
       - action: switch.turn_on
         target:
           entity_id: switch.pump_monitor_auto_lines
@@ -217,7 +232,7 @@
         data:
           title: "\U0001F916 Friday: Auto"
           message: Close the Field C line ({{ states('sensor.irrigation_status') }}).
-            {% from 'irrigation.jinja' import next_auto_line %}{{ next_auto_line()
+            {% from 'irrigation.jinja' import next_open_line %}{{ next_open_line()
             }} opens once the pressure rises; CV primary at 50 %.
     - conditions:
       - condition: time
@@ -237,86 +252,77 @@
   mode: single
 - id: '1797308811486'
   alias: Irrigation Auto Line Timer
-  description: 'An auto line (Field A/B solenoid) has run its own Run Hours (input_number.field_<a|b>_line_<n>_run_hours,
-    one per line, set on Pump Monitor''s Setup page since 2026-12-16; A is capped
-    ~4 h - 12 h flooded boxes 1 and 2, 2026-09-28) -> open the next Ready auto line.
-    One trigger per line so each reads its own duration; it is read when the line
-    opens, so a change applies from the next run. Only with Auto Lines ON (not while
-    a Manual hand-over is pending) and not in winter mode. The rotation wraps, so
-    the auto days run continuously. Friday walk-through (12-16): a line opened while
-    Walk-through Run is on runs its Walk Minutes instead (Next Auto Line sets it from
-    Walk-through Lines Left, which Schedule Change sets on Friday). Sunset (12-17):
-    if A4 is Waiting for Dark and no auto line is open (A4 was the only Ready line),
-    open it now.'
+  description: 'Ends each slot of the Field A/B rotation and starts the next (script.irrigation_next_auto_line).
+    The slot''s line is in Irrigation Run Slot and its end in Irrigation Run Ends,
+    both written by the script when the slot starts (a Ready line''s Run Duration
+    or Friday Walk Minutes, set on Pump Monitor''s Setup page; a Skip or Error line''s
+    slot idles for its Run Duration). The end is a stored time, not a wait on the
+    relay (12-17): the same line twice in a row, an HA restart or an automation reload
+    cannot lose it. Catch-up: when HA starts, Pump Controller comes back or Auto Lines
+    goes on, a slot whose end has passed is ended then; otherwise every auto line
+    but the slot''s is closed (a restart inside the 15 s swap leaves two open). Nothing
+    moves while Pump Controller is unreachable: its own run limit (Run Duration +
+    1 h, in its firmware) closes the line and this catches up when it is back. Only
+    with Auto Lines ON (not while a Manual hand-over is pending) and not in winter
+    mode. Sunset (12-17): if A4 is Waiting for Dark and no auto line is open (an idle
+    slot), open it now. Also tells Casey when Pump Controller closed a line at its
+    run limit (any mode, also a line opened by hand).'
   triggers:
+  - trigger: time
+    at: input_datetime.irrigation_run_ends
+    id: due
+  - trigger: homeassistant
+    event: start
+    id: catch_up
   - trigger: state
     entity_id: switch.pump_controller_field_a_line_1
-    to: 'on'
-    for:
-      minutes: '{{ states(''input_number.field_a_line_1_walk_minutes'') | float(25)
-        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_a_line_1_run_hours'')
-        | float(4)) * 60 }}'
+    from: unavailable
+    id: catch_up
+    note: Pump Controller is back (also after an HA restart).
   - trigger: state
-    entity_id: switch.pump_controller_field_a_line_2
+    entity_id: switch.pump_monitor_auto_lines
     to: 'on'
-    for:
-      minutes: '{{ states(''input_number.field_a_line_2_walk_minutes'') | float(25)
-        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_a_line_2_run_hours'')
-        | float(4)) * 60 }}'
-  - trigger: state
-    entity_id: switch.pump_controller_field_a_line_3
-    to: 'on'
-    for:
-      minutes: '{{ states(''input_number.field_a_line_3_walk_minutes'') | float(25)
-        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_a_line_3_run_hours'')
-        | float(4)) * 60 }}'
-  - trigger: state
-    entity_id: switch.pump_controller_field_a_line_4
-    to: 'on'
-    for:
-      minutes: '{{ states(''input_number.field_a_line_4_walk_minutes'') | float(25)
-        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_a_line_4_run_hours'')
-        | float(4)) * 60 }}'
-  - trigger: state
-    entity_id: switch.pump_controller_field_b_line_1
-    to: 'on'
-    for:
-      minutes: '{{ states(''input_number.field_b_line_1_walk_minutes'') | float(25)
-        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_b_line_1_run_hours'')
-        | float(4)) * 60 }}'
-  - trigger: state
-    entity_id: switch.pump_controller_field_b_line_2
-    to: 'on'
-    for:
-      minutes: '{{ states(''input_number.field_b_line_2_walk_minutes'') | float(25)
-        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_b_line_2_run_hours'')
-        | float(4)) * 60 }}'
-  - trigger: state
-    entity_id: switch.pump_controller_field_b_line_3
-    to: 'on'
-    for:
-      minutes: '{{ states(''input_number.field_b_line_3_walk_minutes'') | float(25)
-        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_b_line_3_run_hours'')
-        | float(4)) * 60 }}'
+    id: catch_up
+    note: A Manual hand-over cancelled after the slot's end had passed.
   - trigger: sun
     event: sunset
     id: dark
-    note: A4 waited for dark with nothing else to run.
+    note: A4 waited for dark and the rotation is in an idle slot.
+  - trigger: state
+    entity_id: sensor.pump_controller_field_run_limit
+    not_from:
+    - unavailable
+    - unknown
+    not_to:
+    - 'none'
+    - unavailable
+    - unknown
+    id: limit
   conditions:
   - condition: state
     entity_id: input_boolean.irrigation_winter_mode
     state: 'off'
-  - condition: state
-    entity_id: switch.pump_monitor_auto_lines
-    state: 'on'
-  - condition: or
-    conditions:
-    - condition: not
-      conditions:
+  actions:
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: limit
+      sequence:
+      - action: ntfy.publish
+        target:
+          entity_id: notify.home_casey
+        data:
+          title: ⏱️ Run limit - line closed
+          message: 'Pump Controller: {{ trigger.to_state.state }}. A line was open
+            past its Run Duration + 1 h, so the board closed it itself. {{ now().strftime(''%-I:%M
+            %p'') }}'
+    - conditions:
       - condition: trigger
         id: dark
-    - condition: and
-      conditions:
+      sequence:
+      - condition: state
+        entity_id: switch.pump_monitor_auto_lines
+        state: 'on'
       - condition: state
         entity_id: input_boolean.irrigation_a4_waiting
         state: 'on'
@@ -330,9 +336,44 @@
         - switch.pump_controller_field_b_line_2
         - switch.pump_controller_field_b_line_3
         state: 'off'
-    note: 'At sunset only when nothing is open: never cut a running line short.'
-  actions:
-  - action: script.irrigation_next_auto_line
+        note: 'At sunset only when nothing is open: never cut a running line short.'
+      - condition: template
+        value_template: "{% from 'irrigation.jinja' import next_auto_line %}{{ next_auto_line() == 'A4' }}"
+      - action: script.irrigation_next_auto_line
+    default:
+    - condition: state
+      entity_id: switch.pump_monitor_auto_lines
+      state: 'on'
+    - condition: state
+      entity_id: input_text.irrigation_run_slot
+      state:
+      - A1
+      - A2
+      - A3
+      - A4
+      - B1
+      - B2
+      - B3
+      note: 'Anything else (empty, unknown): no rotation running (Manual days, or
+        Friday before the hand-over).'
+    - condition: not
+      conditions:
+      - condition: state
+        entity_id: switch.pump_controller_field_a_line_1
+        state: unavailable
+      note: 'Pump Controller unreachable: wait for it (the trigger above).'
+    - if:
+      - condition: template
+        value_template: "{{ state_attr('input_datetime.irrigation_run_ends', 'timestamp') | float(0) <= now().timestamp() }}"
+      then:
+      - action: script.irrigation_next_auto_line
+      else:
+      - action: switch.turn_off
+        target:
+          entity_id: "{% from 'irrigation.jinja' import line_entity, line_key %}{% set s = states('input_text.irrigation_run_slot') %}{% set keep = line_entity(s) if is_state('input_select.' ~ line_key(s) ~ '_status', 'Ready') else '' %}{{ ['switch.pump_controller_field_a_line_1', 'switch.pump_controller_field_a_line_2', 'switch.pump_controller_field_a_line_3', 'switch.pump_controller_field_a_line_4', 'switch.pump_controller_field_b_line_1', 'switch.pump_controller_field_b_line_2', 'switch.pump_controller_field_b_line_3'] | reject('eq', keep) | list }}"
+        note: 'A catch-up inside a slot: only the slot''s line may be open (none in
+          an idle slot). The end is checked here, in the run, so a second trigger
+          queued behind a slot change finds the new end and does nothing more.'
   mode: queued
   max: 3
 - id: '1797308812671'
@@ -340,9 +381,10 @@
   description: 'An auto line has been open 3 min with the pump running and pressure
     still >= 56 psi: the line isn''t taking water (solenoid didn''t open, broken wire,
     closed hand valve). Every A line runs 52.8-53.3; the CV alone reads ~59. Mark
-    it Error (the rotation skips it until Reset on the dashboard), ntfy, and open
-    the next Ready line. The CVs carry the pump meanwhile - Pump Monitor''s job, not
-    this.'
+    it Error (its slots idle until Reset on the dashboard), close it and ntfy. The
+    rest of its slot is spent idle (12-17): the next line opens at the slot''s end,
+    on the rotation''s clock. The CVs carry the pump meanwhile - Pump Monitor''s
+    job, not this.'
   triggers:
   - trigger: state
     entity_id:
@@ -380,15 +422,18 @@
       entity_id: input_select.{{ key }}_status
     data:
       option: Error
+  - action: switch.turn_off
+    target:
+      entity_id: '{{ trigger.entity_id }}'
   - action: ntfy.publish
     target:
       entity_id: notify.home_casey
     data:
       title: "⚠️ {{ code }} no flow - Error"
       message: "{{ code }} open 3 min, still {{ states('sensor.pump_monitor_pump_pressure')
-        | float(0) | round(1) }} psi. Marked Error (skipped until Reset); opening
-        the next line."
-  - action: script.irrigation_next_auto_line
+        | float(0) | round(1) }} psi. Marked Error (idle until Reset) and closed;
+        the next line opens at {{ as_datetime(states('input_datetime.irrigation_run_ends')).strftime('%-I:%M
+        %p') }}."
   mode: queued
   max: 3
 - id: '1797308813287'
@@ -447,9 +492,10 @@
   alias: Winter mode automation
   description: 'Follows the Winter mode switch (input_boolean.irrigation_winter_mode)
     - flip that, not this; keep this automation on all year (Casey 12-15). Winter
-    Mode ON: first the Pump Controller''s Winter Lockout (its firmware then refuses
-    to open any Field A/B line or Pump Lawn zone - HA, dashboard, Pump Monitor''s
-    unload, lawn schedule - so the 24 VAC common can stay connected; kept in its flash),
+    Mode ON: first the Winter Lockout on Pump Controller and on Home Controller (12-17;
+    the firmware then refuses to open any Field A/B line or lawn zone - HA, dashboard,
+    Pump Monitor''s unload, lawn schedule, by hand - so the 24 VAC common can stay
+    connected; kept in each board''s flash),
     then close every line and clear the C markers, Auto Lines OFF (both CVs close),
     then - only if the pump house is above 40 F (sensor.pump_temp; motors stall on
     ice) - CV1 and CV2 to 25 % for the winter. Last, it disables the irrigation and
@@ -457,7 +503,7 @@
     No Flow, C Line Swap, C Swap Not Seen, Line Health, Pump Monitor Alert, Home/Pump
     Lawn Zones and their Reset Skips; Casey 12-15). Mode Hand-over can go too: the
     lockout refuses every Field A/B line, so there is nothing for it to close. Winter
-    Mode OFF: Winter Lockout off (lines can open again), then those automations back
+    Mode OFF: both Winter Lockouts off (lines and zones can open again), then those automations back
     on; nothing else - spring start is the README''s season start (re-home the CVs:
     Auto Lines OFF, then ON). Blowout needs the lawn zones: turn Winter Mode off for
     it (that re-enables the lawn schedule too - turn Winter Mode back on after).'
@@ -480,7 +526,9 @@
       sequence:
       - action: switch.turn_on
         target:
-          entity_id: switch.pump_controller_winter_lockout
+          entity_id:
+          - switch.pump_controller_winter_lockout
+          - switch.home_controller_winter_lockout
       - action: switch.turn_off
         target:
           entity_id:
@@ -548,7 +596,9 @@
       sequence:
       - action: switch.turn_off
         target:
-          entity_id: switch.pump_controller_winter_lockout
+          entity_id:
+          - switch.pump_controller_winter_lockout
+          - switch.home_controller_winter_lockout
       - action: automation.turn_on
         target:
           entity_id:

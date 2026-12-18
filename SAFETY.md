@@ -289,6 +289,15 @@ Rules the controller follows:
    flag clears Friday and Monday. Simulated 12-17 (late June sun, all
    Ready): every line 3 full runs, A4 Fri/Sat/Sun 21:55. A runs set to 3 h
    (were 4 h live). Monday clears it. Not yet run with water.
+   **The run is a fixed clock [decided 12-17, Casey], built 12-17:** every
+   line in the run order has its slot. A Skip or Error line's slot is
+   spent idle for its Run Duration (all auto lines closed, the primary CV
+   carries the pump) instead of the list moving up, so one Ready line
+   runs once per pass, not back to back. This replaces "the list skips
+   the line" below for the full runs; the walk-through still passes over
+   Skip and Error lines. Each slot's end is a stored time (Irrigation Run
+   Ends), and Pump Controller closes any line open past its Run Duration
+   + 1 h by itself. Replayed offline 12-17 (tools/test-irrigation.py).
 3. **Hot window** (Sat/Sun 11:00-17:00 **[proposed hours]**) **pauses** the
    running line at 11:00; it resumes for its remaining time at 17:00 and
    the list carries on **[decided 12-08]**. Friday runs straight through
