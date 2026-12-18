@@ -2,12 +2,20 @@
 irrigation_next_auto_line:
   alias: Irrigation Next Auto Line
   icon: mdi:skip-next-circle
-  description: Open the next Ready auto line (Field A/B solenoid) from the Irrigation
-    Next Auto Line pointer, keep the old one open 15 s (no dead head while the solenoids
-    swap), close the other auto lines, then move the pointer past it. Lines whose
-    Status is Skip or Error are passed over; the pointer's option order is the rotation.
-    Called by the auto-line timer, the no-flow check and the Auto hand-over. Does
-    nothing in winter mode.
+  description: 'Open the next Ready auto line (Field A/B solenoid), keep the old one
+    open 15 s (no dead head while the solenoids swap), close the other auto lines,
+    then move the pointer past it. Lines whose Status is Skip or Error are passed
+    over. Order (12-17): the run order from the Irrigation Next Auto Line pointer,
+    set on Pump Monitor''s Schedule page (script.irrigation_apply_order). Called by
+    the auto-line timer, the no-flow check and the Auto hand-over. Does nothing in
+    winter mode. Friday walk-through (12-16): while Walk-through Lines Left > 0 the
+    line comes from the walk order and its own pointer, runs its Walk Minutes (not
+    its Run Hours), and the count drops by one; the run pointer stays put. A4 at night
+    (chickens, Casey 12-08/12-17): in the run, A4''s full runs start only between
+    sunset and sunrise minus its Run Duration. In daylight A4 is passed over (A4 Waiting
+    for Dark on) and it runs at the first line change in the dark, ahead of the order,
+    without moving the pointer. The first full run after the walk starts at the line
+    that brings A4 into the dark soonest (irrigation.jinja run_start).'
   mode: single
   sequence:
   - condition: state
@@ -15,40 +23,109 @@ irrigation_next_auto_line:
     state: 'off'
     note: 'Winter mode: do nothing (Casey 12-14).'
   - variables:
-      nxt: "{{ state_attr('sensor.irrigation_status', 'next_auto') }}"
+      walk: '{{ states(''counter.irrigation_walk_through_lines_left'') | int(0) >
+        0 }}'
+      nxt: '{% from ''irrigation.jinja'' import next_auto_line %}{{ next_auto_line()
+        }}'
+      plain: '{% from ''irrigation.jinja'' import run_plain %}{{ '''' if walk else
+        run_plain() }}'
+      pointer: '{{ ''input_select.irrigation_next_walk_line'' if walk else ''input_select.irrigation_next_auto_line''
+        }}'
+      out_of_turn: '{{ not walk and nxt == ''A4'' and plain != ''A4'' }}'
+      passed: '{{ not walk and plain == ''A4'' and nxt != ''A4'' }}'
+    note: 'Read before anything changes: run_plain() looks at Walk-through Run to
+      pick the first full run after the walk.'
   - if:
-    - condition: state
-      entity_id: sensor.irrigation_status
-      attribute: next_auto
-      state: none
+    - condition: template
+      value_template: '{{ nxt == '''' }}'
     then:
+    - if:
+      - condition: template
+        value_template: '{{ not walk }}'
+      - condition: state
+        entity_id: input_select.field_a_line_4_status
+        state: Ready
+      then:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.irrigation_a4_waiting
+      - action: ntfy.publish
+        target:
+          entity_id: notify.home_casey
+        data:
+          title: "\U0001F319 A4 waits for dark"
+          message: A4 is the only Ready auto line and it runs only after sunset. Nothing
+            opens until then; the CVs carry the pump. {{ now().strftime('%-I:%M %p')
+            }}
+      - stop: Only A4 is Ready; it waits for dark
     - action: ntfy.publish
       target:
         entity_id: notify.home_casey
       data:
-        title: "⚠️ No auto line Ready"
+        title: ⚠️ No auto line Ready
         message: Every Field A/B line is Skip or Error - nothing to open. The CVs
           carry the pump. {{ now().strftime('%-I:%M %p') }}
     - stop: No auto line is Ready
   - variables:
-      ent: "{% from 'irrigation.jinja' import line_entity %}{{ line_entity(nxt) }}"
+      ent: '{% from ''irrigation.jinja'' import line_entity %}{{ line_entity(nxt)
+        }}'
+  - if:
+    - condition: numeric_state
+      entity_id: counter.irrigation_walk_through_lines_left
+      above: 0
+    then:
+    - action: input_boolean.turn_on
+      target:
+        entity_id: input_boolean.irrigation_walk_through_run
+    - action: counter.decrement
+      target:
+        entity_id: counter.irrigation_walk_through_lines_left
+    else:
+    - action: input_boolean.turn_off
+      target:
+        entity_id: input_boolean.irrigation_walk_through_run
+    note: 'Friday walk-through (Casey 12-16): while lines are left, this line runs
+      its Walk Minutes (the Auto Line Timer reads Walk-through Run). Set before the
+      line opens: the timer reads it then.'
   - action: switch.turn_on
     target:
-      entity_id: "{{ ent }}"
+      entity_id: '{{ ent }}'
   - delay:
       seconds: 15
   - action: switch.turn_off
     target:
-      entity_id: "{{ ['switch.pump_controller_field_a_line_1', 'switch.pump_controller_field_a_line_2',
-        'switch.pump_controller_field_a_line_3', 'switch.pump_controller_field_a_line_4',
-        'switch.pump_controller_field_b_line_1', 'switch.pump_controller_field_b_line_2',
-        'switch.pump_controller_field_b_line_3'] | reject('eq', ent) | list }}"
-  - action: input_select.select_option
-    target:
-      entity_id: input_select.irrigation_next_auto_line
-    data:
-      option: "{% from 'irrigation.jinja' import after %}{{ after('input_select.irrigation_next_auto_line',
-        nxt) }}"
+      entity_id: '{{ [''switch.pump_controller_field_a_line_1'', ''switch.pump_controller_field_a_line_2'',
+        ''switch.pump_controller_field_a_line_3'', ''switch.pump_controller_field_a_line_4'',
+        ''switch.pump_controller_field_b_line_1'', ''switch.pump_controller_field_b_line_2'',
+        ''switch.pump_controller_field_b_line_3''] | reject(''eq'', ent) | list }}'
+  - if:
+    - condition: template
+      value_template: '{{ not out_of_turn }}'
+    then:
+    - action: input_select.select_option
+      target:
+        entity_id: '{{ pointer }}'
+      data:
+        option: '{% from ''irrigation.jinja'' import after %}{{ after(pointer, nxt)
+          }}'
+    note: 'A4 run out of turn (it waited for dark): the order carries on from where
+      it was.'
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ passed }}'
+      sequence:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.irrigation_a4_waiting
+    - conditions:
+      - condition: template
+        value_template: '{{ nxt == ''A4'' }}'
+      sequence:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.irrigation_a4_waiting
+    note: 'A4 passed over in daylight: it waits for dark. A4 opened: nothing owed.'
 irrigation_start_c_line:
   alias: Irrigation Start C Line
   icon: mdi:hand-water
@@ -95,3 +172,135 @@ irrigation_start_c_line:
     data:
       option: "{% from 'irrigation.jinja' import after %}{{ after('input_select.irrigation_next_c_line',
         nxt) }}"
+irrigation_apply_order:
+  alias: Irrigation Apply Order
+  icon: mdi:check-bold
+  description: 'Put a dragged order in use (Casey 12-17). Reads the to-do list on
+    Pump Monitor''s Schedule page (run = A/B auto days, walk = Friday walk-through,
+    c = Field C by hand), checks it holds every line exactly once, and stores it in
+    the order helper the rotation reads (irrigation.jinja). Opens and closes nothing.
+    The run and C pointers stay where they are: the next line is unchanged, the new
+    order applies after it. A wrong list, or a walk order changed during a walk-through,
+    is refused with a notification and the old order stays.'
+  mode: queued
+  fields:
+    order:
+      name: Order
+      required: true
+      selector:
+        select:
+          options:
+          - run
+          - walk
+          - c
+  sequence:
+  - variables:
+      list: todo.irrigation_{{ order }}_order
+      lines: '{{ state_attr(''input_select.irrigation_next_'' ~ {''run'': ''auto'',
+        ''walk'': ''walk'', ''c'': ''c''}[order] ~ ''_line'', ''options'') }}'
+  - action: todo.get_items
+    target:
+      entity_id: '{{ list }}'
+    data:
+      status:
+      - needs_action
+      - completed
+    response_variable: got
+  - variables:
+      new: '{{ got[list][''items''] | map(attribute=''summary'') | map(''trim'') |
+        map(''upper'') | list }}'
+  - variables:
+      problem: '{% set missing = lines | reject(''in'', new) | list %}{% set extra
+        = new | reject(''in'', lines) | list %}{% if order == ''walk'' and states(''counter.irrigation_walk_through_lines_left'')
+        | int(0) > 0 %}a walk-through is running; apply it after that{% elif missing
+        %}missing {{ missing | join('', '') }}{% elif extra %}not a line: {{ extra
+        | join('', '') }}{% elif new | count != lines | count %}a line is in the list
+        twice{% endif %}'
+  - if:
+    - condition: template
+      value_template: '{{ problem | length > 0 }}'
+    then:
+    - action: persistent_notification.create
+      data:
+        notification_id: irrigation_order_{{ order }}
+        title: Irrigation {{ order }} order not applied
+        message: 'The list was refused: {{ problem }}. The old order is still in use.
+          Reset refills the list.'
+    - stop: Order refused
+  - action: input_text.set_value
+    target:
+      entity_id: input_text.irrigation_{{ order }}_order
+    data:
+      value: '{{ new | join('','') }}'
+  - repeat:
+      for_each: '{{ got[list][''items''] | selectattr(''status'', ''eq'', ''completed'')
+        | map(attribute=''uid'') | list }}'
+      sequence:
+      - action: todo.update_item
+        target:
+          entity_id: '{{ list }}'
+        data:
+          item: '{{ repeat.item }}'
+          status: needs_action
+    note: 'A ticked line still runs (its Status decides that): un-tick it so the list
+      shows the real order.'
+  - action: persistent_notification.dismiss
+    data:
+      notification_id: irrigation_order_{{ order }}
+irrigation_reset_order:
+  alias: Irrigation Reset Order
+  icon: mdi:restore
+  description: 'Refill an order''s to-do list on Pump Monitor''s Schedule page (Casey
+    12-17) with the default order: B2, A3, B3, A4, A1, B1, A2 for run (12-17: the
+    12-08 cycle from where the run starts after the walk, so A4 lands at night) and
+    A4, A1, B1, A2, B2, A3, B3 for walk (A4 first, in daylight; decided 12-08: a B
+    run between A runs, so no two neighbouring A lines in a row), C3, C1, C4, C2 for
+    Field C. Changes the list only: press Apply to put it in use. Pass lines to fill
+    it with another order.'
+  mode: queued
+  fields:
+    order:
+      name: Order
+      required: true
+      selector:
+        select:
+          options:
+          - run
+          - walk
+          - c
+    lines:
+      name: Lines (default order if empty)
+      example: '[''A1'', ''A2'']'
+      selector:
+        object: {}
+  sequence:
+  - variables:
+      list: todo.irrigation_{{ order }}_order
+      fill: '{{ lines | default({''c'': [''C3'', ''C1'', ''C4'', ''C2''], ''walk'':
+        [''A4'', ''A1'', ''B1'', ''A2'', ''B2'', ''A3'', ''B3''], ''run'': [''B2'',
+        ''A3'', ''B3'', ''A4'', ''A1'', ''B1'', ''A2'']}[order], true) }}'
+  - action: todo.get_items
+    target:
+      entity_id: '{{ list }}'
+    data:
+      status:
+      - needs_action
+      - completed
+    response_variable: got
+  - if:
+    - condition: template
+      value_template: '{{ got[list][''items''] | count > 0 }}'
+    then:
+    - action: todo.remove_item
+      target:
+        entity_id: '{{ list }}'
+      data:
+        item: '{{ got[list][''items''] | map(attribute=''uid'') | list }}'
+  - repeat:
+      for_each: '{{ fill }}'
+      sequence:
+      - action: todo.add_item
+        target:
+          entity_id: '{{ list }}'
+        data:
+          item: '{{ repeat.item }}'

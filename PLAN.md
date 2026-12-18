@@ -142,7 +142,7 @@ Numbers behind it:
   that and **one valve alone (2.3 GPM) is still above it** **[reasoned]**
   — the reason for two valves at 25 % rather than one at 50 %.
 - Idle on the guard, ~2.2 kW into 4.6 GPM ≈ +3 °F per pass back to a
-  60,000 gal pond **[reasoned]**. Accepted by Casey 10-08 without a long hold: an IR gun shows nothing with the bypass open, and the pump man agrees 5 GPM keeps it cool.
+  ~95,000 gal pond (measured 2026-12-16: ~2,450 ft² top, 10.3 ft at the intake, dish bottom) **[reasoned]**. Accepted by Casey 10-08 without a long hold: an IR gun shows nothing with the bypass open, and the pump man agrees 5 GPM keeps it cool.
 - 12 heads (60 GPM) is the smallest set that leaves real margin to shutoff
   (55.8 psi, TODO §1) **[measured]**. Every legitimate set runs ≤ 56 psi;
   no field flow reads ≥ 60 **[measured]**. 58 separates them.

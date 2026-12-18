@@ -40,7 +40,7 @@ button_card_templates:
           const winter = (states['input_boolean.irrigation_winter_mode'] || {}).state === 'on';   // no rotation in winter
           const nxt = !winter && !run && a.next === c;
           const pc = states['input_select.irrigation_next_c_line'];
-          const po = (pc && pc.attributes.options) || [];
+          const po = (a.order || {}).c || [];   // the Field C order in use (12-17)
           const cur = !winter && c[0] === 'C' && !run && !nxt && po.length > 0 && po[(po.indexOf(pc.state) + po.length - 1) % po.length] === c;
 
           return run || cur ? '2px solid #2196F3' : nxt ? '2px dashed #FF9800' : '2px solid transparent';
@@ -63,7 +63,7 @@ button_card_templates:
           const winter = (states['input_boolean.irrigation_winter_mode'] || {}).state === 'on';   // no rotation in winter
           const nxt = !winter && !run && a.next === c;
           const pc = states['input_select.irrigation_next_c_line'];
-          const po = (pc && pc.attributes.options) || [];
+          const po = (a.order || {}).c || [];   // the Field C order in use (12-17)
           const cur = !winter && c[0] === 'C' && !run && !nxt && po.length > 0 && po[(po.indexOf(pc.state) + po.length - 1) % po.length] === c;
 
           return run || cur ? '#2196F3' : nxt ? '#FF9800' : '#777';
@@ -77,7 +77,7 @@ button_card_templates:
           const winter = (states['input_boolean.irrigation_winter_mode'] || {}).state === 'on';   // no rotation in winter
           const nxt = !winter && !run && a.next === c;
           const pc = states['input_select.irrigation_next_c_line'];
-          const po = (pc && pc.attributes.options) || [];
+          const po = (a.order || {}).c || [];   // the Field C order in use (12-17)
           const cur = !winter && c[0] === 'C' && !run && !nxt && po.length > 0 && po[(po.indexOf(pc.state) + po.length - 1) % po.length] === c;
 
           return run ? 'rotating 2s linear infinite' : 'none';
@@ -121,7 +121,7 @@ button_card_templates:
         const winter = (states['input_boolean.irrigation_winter_mode'] || {}).state === 'on';   // no rotation in winter
         const nxt = !winter && !run && a.next === c;
         const pc = states['input_select.irrigation_next_c_line'];
-        const po = (pc && pc.attributes.options) || [];
+        const po = (a.order || {}).c || [];   // the Field C order in use (12-17)
         const cur = !winter && c[0] === 'C' && !run && !nxt && po.length > 0 && po[(po.indexOf(pc.state) + po.length - 1) % po.length] === c;
 
           const k = variables.key;
@@ -150,7 +150,7 @@ button_card_templates:
         const winter = (states['input_boolean.irrigation_winter_mode'] || {}).state === 'on';   // no rotation in winter
         const nxt = !winter && !run && a.next === c;
         const pc = states['input_select.irrigation_next_c_line'];
-        const po = (pc && pc.attributes.options) || [];
+        const po = (a.order || {}).c || [];   // the Field C order in use (12-17)
         const cur = !winter && c[0] === 'C' && !run && !nxt && po.length > 0 && po[(po.indexOf(pc.state) + po.length - 1) % po.length] === c;
 
           const log = states['sensor.irrigation_line_log'];
@@ -276,7 +276,7 @@ views:
             const psCol = /FAULT|SHUTDOWN|DEAD|ERROR/i.test(ps) ? '#F44336' : /PENDING/i.test(ps) ? '#FF9800' : run ? '#4CAF50' : '#999';
             const running = (at('sensor.irrigation_status', 'running') || []);
             const pc = states['input_select.irrigation_next_c_line'];
-            const po = (pc && pc.attributes.options) || [];
+            const po = (at('sensor.irrigation_status', 'order') || {}).c || [];
             const curC = winter ? '' : po.length ? po[(po.indexOf(pc.state) + po.length - 1) % po.length] : '';
             const next = winter ? 'none' : at('sensor.irrigation_status', 'next') || 'none';
             const sched = at('sensor.irrigation_status', 'schedule') || '';
@@ -1094,6 +1094,223 @@ views:
       grid_options:
         columns: 12
         rows: auto
+- title: Schedule
+  path: schedule
+  icon: mdi:calendar-clock
+  type: sections
+  max_columns: 4
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Run order (Fri–Sun)
+      heading_style: title
+      icon: mdi:order-numeric-ascending
+    - type: markdown
+      content: "**In use:** {{ state_attr('sensor.irrigation_status', 'order').run
+        | join(' → ') }}\n\n{% set o = state_attr('sensor.irrigation_status', 'order').run
+        %}{% set ns = namespace(p=[]) %}{% for c in o %}{% set n = o[loop.index %
+        (o | count)] %}{% if c[0] == 'A' and n[0] == 'A' and (c[1] | int - n[1] |
+        int) | abs == 1 %}{% set ns.p = ns.p + [c ~ ' → ' ~ n] %}{% endif %}{% endfor
+        %}{% if ns.p %}⚠️ Neighbouring A lines back to back: {{ ns.p | join(', ')
+        }}. Field A pools; put a B run between.\n\n{% endif %}\U0001F319 A4 runs only
+        in the dark (sunset → sunrise − its run time){{ ': waiting for dark' if is_state('input_boolean.irrigation_a4_waiting',
+        'on') }}. After the walk the run starts from the top, or at the line that
+        gets A4 to dark sooner if C2 closed early or late.\n\nDrag with the list's
+        ⋮ menu → *Reorder items*, then **Apply**. The next line stays ({{ states('input_select.irrigation_next_auto_line')
+        }}); the new order follows it."
+    - type: todo-list
+      entity: todo.irrigation_run_order
+      hide_create: true
+      display_order: none
+      card_mod:
+        style: |
+          ha-checkbox {
+            display: none;
+          }
+    - type: custom:button-card
+      template: pm_button
+      name: Apply
+      icon: mdi:check-bold
+      variables:
+        active: true
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: script.irrigation_apply_order
+        data:
+          order: run
+      grid_options:
+        columns: 6
+        rows: 2
+    - type: custom:button-card
+      template: pm_button
+      name: Reset list
+      icon: mdi:restore
+      variables:
+        active: false
+        color: "#777"
+      tap_action:
+        action: perform-action
+        perform_action: script.irrigation_reset_order
+        data:
+          order: run
+      grid_options:
+        columns: 6
+        rows: 2
+  - type: grid
+    cards:
+    - type: heading
+      heading: Walk order (Friday)
+      heading_style: title
+      icon: mdi:walk
+    - type: markdown
+      content: |-
+        **In use:** {{ state_attr('sensor.irrigation_status', 'order').walk | join(' → ') }}
+
+        The short Friday walk-through, from the top, so you see each line run (A4 too, in daylight). Then the run order takes over.
+    - type: todo-list
+      entity: todo.irrigation_walk_order
+      hide_create: true
+      display_order: none
+      card_mod:
+        style: |
+          ha-checkbox {
+            display: none;
+          }
+    - type: custom:button-card
+      template: pm_button
+      name: Apply
+      icon: mdi:check-bold
+      variables:
+        active: true
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: script.irrigation_apply_order
+        data:
+          order: walk
+      grid_options:
+        columns: 6
+        rows: 2
+    - type: custom:button-card
+      template: pm_button
+      name: Reset list
+      icon: mdi:restore
+      variables:
+        active: false
+        color: "#777"
+      tap_action:
+        action: perform-action
+        perform_action: script.irrigation_reset_order
+        data:
+          order: walk
+      grid_options:
+        columns: 6
+        rows: 2
+  - type: grid
+    cards:
+    - type: heading
+      heading: Field C order (Mon–Thu)
+      heading_style: title
+      icon: mdi:hand-water
+    - type: markdown
+      content: |-
+        **In use:** {{ state_attr('sensor.irrigation_status', 'order').c | join(' → ') }}
+
+        The order the swap reminders call the hand lines. Next: {{ state_attr('sensor.irrigation_status', 'next_c') }}.
+    - type: todo-list
+      entity: todo.irrigation_c_order
+      hide_create: true
+      display_order: none
+      card_mod:
+        style: |
+          ha-checkbox {
+            display: none;
+          }
+    - type: custom:button-card
+      template: pm_button
+      name: Apply
+      icon: mdi:check-bold
+      variables:
+        active: true
+        color: "#4CAF50"
+      tap_action:
+        action: perform-action
+        perform_action: script.irrigation_apply_order
+        data:
+          order: c
+      grid_options:
+        columns: 6
+        rows: 2
+    - type: custom:button-card
+      template: pm_button
+      name: Reset list
+      icon: mdi:restore
+      variables:
+        active: false
+        color: "#777"
+      tap_action:
+        action: perform-action
+        perform_action: script.irrigation_reset_order
+        data:
+          order: c
+      grid_options:
+        columns: 6
+        rows: 2
+  - type: grid
+    cards:
+    - type: heading
+      heading: Rotation & schedule
+      heading_style: title
+      icon: mdi:calendar-sync
+    - type: entities
+      entities:
+      - entity: input_datetime.irrigation_change_time
+        name: Change time (the day turns)
+      - entity: input_select.irrigation_next_c_line
+        name: Next C line (pointer)
+      - type: conditional
+        conditions:
+        - condition: or
+          conditions:
+          - condition: state
+            entity: switch.pump_monitor_auto_lines
+            state_not: 'on'
+          - condition: state
+            entity: counter.irrigation_walk_through_lines_left
+            state_not: '0'
+        row:
+          entity: input_select.irrigation_next_walk_line
+          name: Next A/B line (walk pointer)
+      - type: conditional
+        conditions:
+        - condition: state
+          entity: switch.pump_monitor_auto_lines
+          state: 'on'
+        - condition: state
+          entity: counter.irrigation_walk_through_lines_left
+          state: '0'
+        row:
+          entity: input_select.irrigation_next_auto_line
+          name: Next A/B line (run pointer)
+      - entity: counter.irrigation_walk_through_lines_left
+        name: Walk-through lines left
+      - entity: input_number.electricity_rate
+        name: Electricity rate
+      - entity: input_boolean.irrigation_winter_mode
+        name: Winter mode
+      - entity: switch.pump_monitor_auto_lines
+        name: Auto Lines (Pump Monitor)
+    - type: markdown
+      content: |-
+        **Week:** Mon–Thu Field C by hand (Manual) · Fri–Sun Fields A, B on solenoids (Auto). At the change time ({{ today_at(states('input_datetime.irrigation_change_time')).strftime('%-I:%M %p') }}): Mon → Manual, Fri → Auto, Tue–Thu → swap reminder.
+
+        **Friday walk-through:** at the change time every Ready A/B line is counted; each opens for its *Friday walk* minutes, in the walk order, then the full *Run Duration* runs start in the run order. Set *Walk-through lines left* to 0 to skip the rest.
+
+        **Rotation** follows the orders set here; Skip / Error lines are passed over. Tap a line tile for Ready / Skip / Error; hold it to open/close the line by hand.
+
+        **Wrong C line marked?** Press *C swapped* until the right line shows: with no swap dip since the run began, the run (time and water) moves with it.
 - title: Setup
   path: setup
   icon: mdi:cog
@@ -1118,6 +1335,10 @@ views:
         name: Heads
       - entity: input_number.field_a_line_1_gpm
         name: GPM (if Total GPM)
+      - entity: input_number.field_a_line_1_run_hours
+        name: Run Duration
+      - entity: input_number.field_a_line_1_walk_minutes
+        name: Friday walk
       - type: section
         label: A2
       - entity: input_select.field_a_line_2_status
@@ -1128,6 +1349,10 @@ views:
         name: Heads
       - entity: input_number.field_a_line_2_gpm
         name: GPM (if Total GPM)
+      - entity: input_number.field_a_line_2_run_hours
+        name: Run Duration
+      - entity: input_number.field_a_line_2_walk_minutes
+        name: Friday walk
       - type: section
         label: A3
       - entity: input_select.field_a_line_3_status
@@ -1138,6 +1363,10 @@ views:
         name: Heads
       - entity: input_number.field_a_line_3_gpm
         name: GPM (if Total GPM)
+      - entity: input_number.field_a_line_3_run_hours
+        name: Run Duration
+      - entity: input_number.field_a_line_3_walk_minutes
+        name: Friday walk
       - type: section
         label: A4
       - entity: input_select.field_a_line_4_status
@@ -1148,6 +1377,10 @@ views:
         name: Heads
       - entity: input_number.field_a_line_4_gpm
         name: GPM (if Total GPM)
+      - entity: input_number.field_a_line_4_run_hours
+        name: Run Duration
+      - entity: input_number.field_a_line_4_walk_minutes
+        name: Friday walk
       state_color: true
   - type: grid
     cards:
@@ -1167,6 +1400,10 @@ views:
         name: Heads
       - entity: input_number.field_b_line_1_gpm
         name: GPM (if Total GPM)
+      - entity: input_number.field_b_line_1_run_hours
+        name: Run Duration
+      - entity: input_number.field_b_line_1_walk_minutes
+        name: Friday walk
       - type: section
         label: B2
       - entity: input_select.field_b_line_2_status
@@ -1177,6 +1414,10 @@ views:
         name: Heads
       - entity: input_number.field_b_line_2_gpm
         name: GPM (if Total GPM)
+      - entity: input_number.field_b_line_2_run_hours
+        name: Run Duration
+      - entity: input_number.field_b_line_2_walk_minutes
+        name: Friday walk
       - type: section
         label: B3
       - entity: input_select.field_b_line_3_status
@@ -1187,6 +1428,10 @@ views:
         name: Heads
       - entity: input_number.field_b_line_3_gpm
         name: GPM (if Total GPM)
+      - entity: input_number.field_b_line_3_run_hours
+        name: Run Duration
+      - entity: input_number.field_b_line_3_walk_minutes
+        name: Friday walk
       state_color: true
   - type: grid
     cards:
@@ -1257,37 +1502,6 @@ views:
         name: Pump Zone 1
       - entity: input_number.pump_lawn_zone_2_gpm
         name: Pump Zone 2
-  - type: grid
-    cards:
-    - type: heading
-      heading: Rotation & schedule
-      heading_style: title
-      icon: mdi:calendar-sync
-    - type: entities
-      entities:
-      - entity: input_datetime.irrigation_change_time
-        name: Change time (the day turns)
-      - entity: input_select.irrigation_next_c_line
-        name: Next C line (pointer)
-      - entity: input_select.irrigation_next_auto_line
-        name: Next A/B line (pointer)
-      - entity: input_number.field_a_run_hours
-        name: Field A run hours
-      - entity: input_number.field_b_run_hours
-        name: Field B run hours
-      - entity: input_number.electricity_rate
-        name: Electricity rate
-      - entity: input_boolean.irrigation_winter_mode
-        name: Winter mode
-      - entity: switch.pump_monitor_auto_lines
-        name: Auto Lines (Pump Monitor)
-    - type: markdown
-      content: |-
-        **Week:** Mon–Thu Field C by hand (Manual) · Fri–Sun Fields A, B on solenoids (Auto). At the change time ({{ today_at(states('input_datetime.irrigation_change_time')).strftime('%-I:%M %p') }}): Mon → Manual, Fri → Auto, Tue–Thu → swap reminder.
-
-        **Rotation** is the pointer's option order; Skip / Error lines are passed over. Tap a line tile for Ready / Skip / Error; hold it to open/close the line by hand.
-
-        **Wrong C line marked?** Press *C swapped* until the right line shows: with no swap dip since the run began, the run (time and water) moves with it.
   - type: grid
     cards:
     - type: heading

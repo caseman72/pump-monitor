@@ -251,3 +251,29 @@ field_a_test:
       target:
         entity_id: "{{ lines }}"
 ```
+
+## input_number.field_a_run_hours / field_b_run_hours (deleted 2026-12-16, Casey)
+
+Replaced by one run-hours helper per line (`input_number.field_a_line_1_run_hours`
+... `field_b_line_3_run_hours`, all set to their value, 4 h), which the Auto Line
+Timer now reads per line and Pump Monitor's Setup page shows under each line.
+Both were 4.0 h when deleted.
+
+```yaml
+- id: field_a_run_hours
+  name: Field A Run Hours
+  icon: mdi:timer-sand
+  min: 0.5
+  max: 24.0
+  step: 0.5
+  mode: box
+  unit_of_measurement: h
+- id: field_b_run_hours
+  name: Field B Run Hours
+  icon: mdi:timer-sand
+  min: 0.5
+  max: 24.0
+  step: 0.5
+  mode: box
+  unit_of_measurement: h
+```

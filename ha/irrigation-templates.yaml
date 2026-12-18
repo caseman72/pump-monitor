@@ -42,14 +42,22 @@
           next_c: >-
             {% from 'irrigation.jinja' import next_ready %}{{ next_ready('input_select.irrigation_next_c_line') or 'none' }}
           next_auto: >-
-            {% from 'irrigation.jinja' import next_ready %}{{ next_ready('input_select.irrigation_next_auto_line') or 'none' }}
+            {% from 'irrigation.jinja' import next_auto_line %}{{ next_auto_line() or 'none' }}
+          # The orders in use (12-17): run and walk (A/B), c (Field C).
+          order: >-
+            {% from 'irrigation.jinja' import rotation %}
+            {{ {'run': rotation('input_select.irrigation_next_auto_line').split(','),
+                'walk': rotation('input_select.irrigation_next_walk_line').split(','),
+                'c': rotation('input_select.irrigation_next_c_line').split(',')} }}
           # What the schedule opens next. The day turns at the change time
           # (input_datetime.irrigation_change_time): Mon-Wed the next change
-          # is a C swap; Thu-Sun it is an auto line.
+          # is a C swap; Thu it is Friday's first walk-through line; Fri-Sun
+          # the next auto line.
           next: >-
-            {% from 'irrigation.jinja' import next_ready, sched_day %}
+            {% from 'irrigation.jinja' import next_ready, next_auto_line, sched_day %}
             {% set sd = sched_day() | int %}
-            {{ (next_ready('input_select.irrigation_next_c_line') if sd in [0, 1, 2] else next_ready('input_select.irrigation_next_auto_line')) or 'none' }}
+            {{ (next_ready('input_select.irrigation_next_c_line') if sd in [0, 1, 2]
+                else next_ready('input_select.irrigation_next_walk_line', true) if sd == 3 else next_auto_line()) or 'none' }}
           schedule: >-
             {% from 'irrigation.jinja' import sched_day %}
             {% set sd = sched_day() | int %}

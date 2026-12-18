@@ -1039,8 +1039,9 @@ screenshot reading needed for future line runs.
       overflow pipe (0 = full), reported as inches low 0, 1, 2 ... inside a holed 2"
       PVC stilling tube. Purpose: set the canal weir to match the draw
       (usually overfull now; ~100 GPM big lines vs ~80 GPM auto lines).
-      At the 40 ft top ~783 gal per inch, so 1 in/h falling = ~13 GPM
-      short. At 0 it cannot see how much is overflowing: tune the weir so
+      Pond measured 2026-12-16 (Casey): ~2,450 ft² at full (60.5 × 56.7 ft),
+      ~1,530 gal per inch, top 11" ~15,600 gal; so 1 in/h falling = ~27 GPM
+      short; 20 GPM short = 1 inch per ~75 min. At 0 it cannot see how much is overflowing: tune the weir so
       the level settles just below full.
 - [~] Pump power monitoring — **INSTALLED 2026-09-06: Shelly EM Gen3 50A
       + 2× Shelly 80A CTs** (ordered 08-31). HA sees motor load directly

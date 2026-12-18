@@ -250,6 +250,21 @@ The pump restarts only by hand (latching starter).
 **A4 → A1 → B1 → A2 → B2 → A3 → B3**, then again. One pass = 24 h (4 × 3 h
 + 3 × 4 h). Every A run has a B run on each side.
 
+*Set on Pump Monitor's Schedule page since 12-17:* three lists (run, Friday
+walk, Field C), dragged into order, then **Apply**. The order lives in HA,
+which opens the lines one by one; the Pump Controller holds no order. HA
+had been running A1 → A2 → A3 → A4 → B1 → B2 → B3 (breaks the
+no-neighbours rule; the page warns about any such order). Since 12-17
+(*Reset list* refills these):
+
+- **Walk:** A4 → A1 → B1 → A2 → B2 → A3 → B3 (the list above; A4 first, in
+  daylight, so Casey sees it).
+- **Run:** B2 → A3 → B3 → A4 → A1 → B1 → A2, the same cycle written from
+  where the run starts after the walk (pass 1 in the table below), so A4
+  is not read as running at noon. Friday's Schedule Change puts the run
+  pointer at the top.
+- **Field C:** C3 → C1 → C4 → C2.
+
 Rules the controller follows:
 
 1. **Start:** only from idle (mode 3) and only once HA's schedule says it
@@ -257,7 +272,23 @@ Rules the controller follows:
    CVs open → the list starts. A backwards swap mid-week never starts it.
    Field A can never stack on an open C line (A + C ≈ 170 GPM, past 5 HP).
 2. **Walk-through first:** every line ~25 min in list order, so Casey sees
-   each one run **[proposed length]**.
+   each one run **[proposed length]**. *Built in HA 12-16:* each A/B line
+   has its own Friday walk minutes (default 25) on Pump Monitor's Setup
+   page. Schedule Change counts the Ready lines on Friday, Next Auto Line
+   marks each opened line a walk run while any are left, and the Auto Line
+   Timer runs it for its walk minutes. The walk has its own order, from the
+   top (12-17); then the full run hours follow in the run order from where
+   its pointer is, except the first full run (below).
+   **A4 at night, built 12-17:** an A4 full run starts only between sunset
+   and sunrise minus its Run Duration (sun.sun). The first full run after
+   the walk starts at the Ready line that brings A4 into the dark soonest
+   (all Ready = a 24 h pass, so A4 then lands ~22:00 every night, the B2
+   start in the table). If Skips shift it into daylight, A4 is passed over
+   (A4 Waiting for Dark on) and runs at the first line change after dark,
+   ahead of the order; at sunset with nothing open it starts then. The
+   flag clears Friday and Monday. Simulated 12-17 (late June sun, all
+   Ready): every line 3 full runs, A4 Fri/Sat/Sun 21:55. A runs set to 3 h
+   (were 4 h live). Monday clears it. Not yet run with water.
 3. **Hot window** (Sat/Sun 11:00-17:00 **[proposed hours]**) **pauses** the
    running line at 11:00; it resumes for its remaining time at 17:00 and
    the list carries on **[decided 12-08]**. Friday runs straight through
@@ -504,8 +535,8 @@ something.
 | "Away, local" | radius or HA zone? | open |
 | Hot window | 11:00-17:00 | proposed |
 | Field B weekly hours | 8 h/line (2 passes) | decided via the list |
-| A4 after dark (chickens) | full runs at night, seen in the walk-through | decided |
-| Walk-through length | ~25 min per line | proposed |
+| A4 after dark (chickens) | full runs at night, seen in the walk-through | decided; built 12-17: start after sunset, end by sunrise |
+| Walk-through length | ~25 min per line, set per line (Setup page) | built 12-16, default 25 |
 | Hot window vs a running line | pause at 11, resume at 17 | decided |
 | Field A nozzles | keep #12 at 3 h runs, or smaller | open |
 | Owed time cap | one run (A 3 h, B 4 h); unfit by Mon 08:00 dropped | proposed |

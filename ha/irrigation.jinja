@@ -55,15 +55,30 @@
 {{- is_state(line_entity(code), 'on') or (f in ['A', 'B'] and is_state('input_boolean.field_' ~ (f | lower) ~ '_line_' ~ code[1], 'on')) -}}
 {%- endmacro -%}
 
-{#- First line at or after the rotation pointer whose Status is Ready
-    ('' if none). The pointer's option order IS the rotation. -#}
-{%- macro next_ready(pointer) -%}
-{%- set order = state_attr(pointer, 'options') or [] -%}
-{%- set cur = states(pointer) -%}
-{%- set p = order.index(cur) if cur in order else 0 -%}
+{#- Running orders (Casey 12-17): dragged on the Schedule page, put in use by
+    script.irrigation_apply_order as "A4,A1,B1,...". -#}
+{%- set order_text = {'input_select.irrigation_next_auto_line': 'input_text.irrigation_run_order',
+                      'input_select.irrigation_next_walk_line': 'input_text.irrigation_walk_order',
+                      'input_select.irrigation_next_c_line': 'input_text.irrigation_c_order'} -%}
+
+{#- A pointer's order as "A4,A1,...": its order helper if that holds every
+    line exactly once, else the pointer's own option order. -#}
+{%- macro rotation(pointer) -%}
+{%- set opts = state_attr(pointer, 'options') or [] -%}
+{%- set want = states(order_text[pointer]).split(',') -%}
+{{- (want if want | sort == opts | sort else opts) | join(',') -}}
+{%- endmacro -%}
+
+{#- First line at or after the pointer whose Status is Ready ('' if none).
+    from_top: start at the top of the order instead of at the pointer;
+    start: start at this line instead; skip: pass over this line. -#}
+{%- macro next_ready(pointer, from_top=false, start='', skip='') -%}
+{%- set order = rotation(pointer).split(',') -%}
+{%- set cur = start or states(pointer) -%}
+{%- set p = order.index(cur) if cur in order and not from_top else 0 -%}
 {%- set rot = order[p:] + order[:p] -%}
 {%- set ns = namespace(n='') -%}
-{%- for c in rot if ns.n == '' and is_state('input_select.' ~ line_key(c) ~ '_status', 'Ready') -%}
+{%- for c in rot if ns.n == '' and c != skip and is_state('input_select.' ~ line_key(c) ~ '_status', 'Ready') -%}
 {%- set ns.n = c -%}
 {%- endfor -%}
 {{- ns.n -}}
@@ -71,8 +86,63 @@
 
 {#- The code after `code` in the pointer's rotation. -#}
 {%- macro after(pointer, code) -%}
-{%- set order = state_attr(pointer, 'options') or [] -%}
-{{- order[(order.index(code) + 1) % (order | length)] if code in order else (order[0] if order else '') -}}
+{%- set order = rotation(pointer).split(',') -%}
+{{- order[(order.index(code) + 1) % (order | length)] if code in order else order[0] -}}
+{%- endmacro -%}
+
+{#- A4's full runs only in the dark (chickens, Casey 12-08): a run starting
+    at t (default now) must start after sunset and end by sunrise (12-17).
+    Only the coming night is known (sun.sun gives the next set/rise). -#}
+{%- macro a4_dark(t=none) -%}
+{%- set t = t or now() -%}
+{%- set dusk = now() - timedelta(minutes=1) if is_state('sun.sun', 'below_horizon') else as_datetime(state_attr('sun.sun', 'next_setting')) -%}
+{%- set hrs = states('input_number.field_a_line_4_run_hours') | float(3) -%}
+{{- dusk <= t and t + timedelta(hours=hrs) <= as_datetime(state_attr('sun.sun', 'next_rising')) -}}
+{%- endmacro -%}
+
+{#- Where the run starts after the Friday walk (12-17): the Ready line that
+    brings A4's first full run into the dark soonest, counting back from A4
+    by Run Durations. All lines Ready = a 24 h pass, so A4 then stays at
+    night. '' = A4 not Ready or no dark start found: keep the pointer. -#}
+{%- macro run_start() -%}
+{%- set ns = namespace(r=[], h=0.0, best='') -%}
+{%- for c in rotation('input_select.irrigation_next_auto_line').split(',') if is_state('input_select.' ~ line_key(c) ~ '_status', 'Ready') -%}
+{%- set ns.r = ns.r + [c] -%}
+{%- endfor -%}
+{%- if 'A4' in ns.r -%}
+{%- set i = ns.r.index('A4') -%}
+{%- for k in range(ns.r | length) if ns.best == '' -%}
+{%- set s = ns.r[(i - k) % (ns.r | length)] -%}
+{%- if k > 0 -%}{%- set ns.h = ns.h + states('input_number.' ~ line_key(s) ~ '_run_hours') | float(3) -%}{%- endif -%}
+{%- if a4_dark(now() + timedelta(hours=ns.h)) | trim == 'True' -%}{%- set ns.best = s -%}{%- endif -%}
+{%- endfor -%}
+{%- endif -%}
+{{- ns.best -}}
+{%- endmacro -%}
+
+{#- The run order's own next line, ignoring the dark rule: from run_start()
+    for the first full run after the walk, else from the pointer. -#}
+{%- macro run_plain() -%}
+{{- next_ready('input_select.irrigation_next_auto_line',
+      start=(run_start() if is_state('input_boolean.irrigation_walk_through_run', 'on') else '')) -}}
+{%- endmacro -%}
+
+{#- The A/B line that opens next: from the walk order while Friday
+    walk-through lines are left, else from the run order. In the run, A4
+    is passed over in daylight (A4 Waiting for Dark goes on) and runs at
+    the first line change in the dark, ahead of the order (12-17). -#}
+{%- macro next_auto_line() -%}
+{%- if states('counter.irrigation_walk_through_lines_left') | int(0) > 0 -%}
+{{- next_ready('input_select.irrigation_next_walk_line') -}}
+{%- else -%}
+{%- set dark = a4_dark() | trim == 'True' -%}
+{%- set plain = run_plain() -%}
+{%- if dark and plain != 'A4' and is_state('input_boolean.irrigation_a4_waiting', 'on') and is_state('input_select.field_a_line_4_status', 'Ready') -%}A4
+{%- elif dark or plain != 'A4' -%}{{- plain -}}
+{%- else -%}
+{{- next_ready('input_select.irrigation_next_auto_line', start=plain, skip='A4') -}}
+{%- endif -%}
+{%- endif -%}
 {%- endmacro -%}
 
 {#- Schedule weekday (0 = Mon): the day turns at the change time

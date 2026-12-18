@@ -408,7 +408,11 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
   Home/Pump lawn zones and their Reset Skip, Pump Monitor Alert: ntfy on a
   recycle problem, a CV error or a failed Pump Shutdown) and
   `irrigation-scripts.yaml` (next auto
-  line, start C line)
+  line, start C line, apply / reset order). The running orders (A/B run,
+  Friday walk, Field C) are three Local To-do lists on the Schedule page: drag
+  with the list's menu → Reorder items, then Apply (checkboxes hidden with card_mod; a ticked line is
+  un-ticked at once by Irrigation Order Untick: ticking means nothing); the per-line run
+  duration and Friday walk minutes are on the Setup page
 - `testing-files/test-ao-relay.yaml` — bench rig and results (2026-12-05) for driving relay modules from the PLC's ANALOG OUT: why Field B needs High-trigger modules, the 49 % = 5 V level, the immediate flash write
 - `testing-files/pump-monitor-proof-of-concept.yaml` — single-valve bench-calibration rig this project grew
   out of (still what shipped the calibration data); other bench configs

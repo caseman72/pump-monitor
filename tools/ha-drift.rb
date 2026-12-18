@@ -95,9 +95,10 @@ KNOWN_MISSING = {
   'binary_sensor.level_sensor_water_level_ok' => 'old pond float, gone 12-04; Pond cell reads offline until the fuel sender lands'
 }.freeze
 SERVICES = %w[turn_on turn_off toggle press set_valve_position open_valve close_valve select_option
-              increment decrement is_on is_off publish reload trigger].freeze
+              increment decrement reset set_value is_on is_off publish reload trigger
+              get_items add_item remove_item update_item].freeze
 ID = /\b(?:sensor|binary_sensor|switch|input_boolean|input_number|input_select|input_text|input_datetime|
-        input_button|automation|script|valve|button|number|select|counter|timer)\.[a-z0-9_]+(?![\w$])/x
+        input_button|automation|script|valve|button|number|select|counter|timer|todo)\.[a-z0-9_]+(?![\w$])/x
 registry = JSON.parse(remote('.storage/core.entity_registry'))['data']['entities'].map { |e| e['entity_id'] }
 files = %w[ha/irrigation-automations.yaml ha/irrigation-scripts.yaml ha/pump-unload.yaml
            ha/irrigation-templates.yaml ha/irrigation.jinja ha/pump-monitor-dashboard.yaml]

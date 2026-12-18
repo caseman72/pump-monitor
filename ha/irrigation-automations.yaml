@@ -112,12 +112,16 @@
   max: 5
 - id: '1797308783321'
   alias: Irrigation Schedule Change
-  description: 'Casey''s week (12-14): Mon-Thu = Field C by hand (Auto Lines OFF), Fri-Sun
-    = Fields A, B on solenoids (Auto Lines ON). Runs at the change time (input_datetime.irrigation_change_time,
+  description: 'Casey''s week (12-14): Mon-Thu = Field C by hand (Auto Lines OFF),
+    Fri-Sun = Fields A, B on solenoids (Auto Lines ON). Runs at the change time (input_datetime.irrigation_change_time,
     12-15; was 8 AM): Monday flips to Manual (Pump Monitor waits for the C valve to
-    open), Friday flips to Auto (it waits for the C valve to close); the hand-over itself
-    is Irrigation Mode Hand-over. Tue-Thu it is a reminder to swap C lines (Irrigation
-    C Line Swap marks it). Off in winter mode.'
+    open), Friday flips to Auto (it waits for the C valve to close); the hand-over
+    itself is Irrigation Mode Hand-over. Tue-Thu it is a reminder to swap C lines
+    (Irrigation C Line Swap marks it). Off in winter mode. Friday also arms the walk-through
+    (one short run per Ready A/B line); Monday clears it (12-16). Monday also puts
+    the C and walk pointers back to the top of their orders; the ntfy messages work
+    the next line out from the pointers just set (the status sensor may not have caught
+    up yet).'
   triggers:
   - trigger: time
     at: input_datetime.irrigation_change_time
@@ -132,6 +136,32 @@
         weekday:
         - mon
       sequence:
+      - action: counter.reset
+        target:
+          entity_id: counter.irrigation_walk_through_lines_left
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.irrigation_walk_through_run
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.irrigation_a4_waiting
+        note: A4 Waiting for Dark is per weekend (12-17).
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.irrigation_next_walk_line
+        data:
+          option: '{{ state_attr(''sensor.irrigation_status'', ''order'').walk | first
+            }}'
+        note: 'Mon-Thu the Schedule page shows the walk pointer as Next A/B (Casey
+          12-17): back to the top of the walk order, where Friday starts.'
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.irrigation_next_c_line
+        data:
+          option: '{{ state_attr(''sensor.irrigation_status'', ''order'').c | first
+            }}'
+        note: 'The C week starts over each Monday at the top of the C order (C3, C1,
+          C4, C2: one day each; Casey 12-17).'
       - action: switch.turn_off
         target:
           entity_id: switch.pump_monitor_auto_lines
@@ -140,7 +170,7 @@
           entity_id: notify.home_casey
         data:
           title: "\U0001F590️ Monday: Manual"
-          message: Open Field {{ state_attr('sensor.irrigation_status', 'next_c')
+          message: Open Field {% from 'irrigation.jinja' import next_ready %}{{ next_ready('input_select.irrigation_next_c_line')
             }} at the hand valve. The running auto line ({{ states('sensor.irrigation_status')
             }}) closes and the CVs close once the pressure drops.
     - conditions:
@@ -148,6 +178,36 @@
         weekday:
         - fri
       sequence:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.irrigation_a4_waiting
+        note: A4 Waiting for Dark is per weekend (12-17).
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.irrigation_next_walk_line
+        data:
+          option: '{{ state_attr(''sensor.irrigation_status'', ''order'').walk | first
+            }}'
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.irrigation_next_auto_line
+        data:
+          option: '{{ state_attr(''sensor.irrigation_status'', ''order'').run | first
+            }}'
+        note: The run starts from the top of the run order each weekend (12-17); Next
+          Auto Line may still shift the first full run so A4 lands in the dark.
+      - action: counter.set_value
+        target:
+          entity_id: counter.irrigation_walk_through_lines_left
+        data:
+          value: '{{ [''input_select.field_a_line_1_status'', ''input_select.field_a_line_2_status'',
+            ''input_select.field_a_line_3_status'', ''input_select.field_a_line_4_status'',
+            ''input_select.field_b_line_1_status'', ''input_select.field_b_line_2_status'',
+            ''input_select.field_b_line_3_status''] | select(''is_state'', ''Ready'')
+            | list | count }}'
+        note: 'Friday walk-through (Casey 12-16): every Ready A/B line runs its Walk
+          Minutes once, in the walk order from the top (12-17), then the full Run
+          Hours start in the run order.'
       - action: switch.turn_on
         target:
           entity_id: switch.pump_monitor_auto_lines
@@ -157,8 +217,8 @@
         data:
           title: "\U0001F916 Friday: Auto"
           message: Close the Field C line ({{ states('sensor.irrigation_status') }}).
-            {{ state_attr('sensor.irrigation_status', 'next_auto') }} opens once the
-            pressure rises; CV primary at 50 %.
+            {% from 'irrigation.jinja' import next_auto_line %}{{ next_auto_line()
+            }} opens once the pressure rises; CV primary at 50 %.
     - conditions:
       - condition: time
         weekday:
@@ -177,29 +237,71 @@
   mode: single
 - id: '1797308811486'
   alias: Irrigation Auto Line Timer
-  description: An auto line (Field A/B solenoid) has run its Run Hours (Field A Run
-    Hours / Field B Run Hours; A is capped ~4 h - 12 h flooded boxes 1 and 2, 2026-09-28)
-    -> open the next Ready auto line. Only with Auto Lines ON (not while a Manual
-    hand-over is pending) and not in winter mode. The rotation wraps, so the auto
-    days run continuously.
+  description: 'An auto line (Field A/B solenoid) has run its own Run Hours (input_number.field_<a|b>_line_<n>_run_hours,
+    one per line, set on Pump Monitor''s Setup page since 2026-12-16; A is capped
+    ~4 h - 12 h flooded boxes 1 and 2, 2026-09-28) -> open the next Ready auto line.
+    One trigger per line so each reads its own duration; it is read when the line
+    opens, so a change applies from the next run. Only with Auto Lines ON (not while
+    a Manual hand-over is pending) and not in winter mode. The rotation wraps, so
+    the auto days run continuously. Friday walk-through (12-16): a line opened while
+    Walk-through Run is on runs its Walk Minutes instead (Next Auto Line sets it from
+    Walk-through Lines Left, which Schedule Change sets on Friday). Sunset (12-17):
+    if A4 is Waiting for Dark and no auto line is open (A4 was the only Ready line),
+    open it now.'
   triggers:
   - trigger: state
-    entity_id:
-    - switch.pump_controller_field_a_line_1
-    - switch.pump_controller_field_a_line_2
-    - switch.pump_controller_field_a_line_3
-    - switch.pump_controller_field_a_line_4
+    entity_id: switch.pump_controller_field_a_line_1
     to: 'on'
     for:
-      hours: "{{ states('input_number.field_a_run_hours') | float(4) }}"
+      minutes: '{{ states(''input_number.field_a_line_1_walk_minutes'') | float(25)
+        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_a_line_1_run_hours'')
+        | float(4)) * 60 }}'
   - trigger: state
-    entity_id:
-    - switch.pump_controller_field_b_line_1
-    - switch.pump_controller_field_b_line_2
-    - switch.pump_controller_field_b_line_3
+    entity_id: switch.pump_controller_field_a_line_2
     to: 'on'
     for:
-      hours: "{{ states('input_number.field_b_run_hours') | float(4) }}"
+      minutes: '{{ states(''input_number.field_a_line_2_walk_minutes'') | float(25)
+        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_a_line_2_run_hours'')
+        | float(4)) * 60 }}'
+  - trigger: state
+    entity_id: switch.pump_controller_field_a_line_3
+    to: 'on'
+    for:
+      minutes: '{{ states(''input_number.field_a_line_3_walk_minutes'') | float(25)
+        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_a_line_3_run_hours'')
+        | float(4)) * 60 }}'
+  - trigger: state
+    entity_id: switch.pump_controller_field_a_line_4
+    to: 'on'
+    for:
+      minutes: '{{ states(''input_number.field_a_line_4_walk_minutes'') | float(25)
+        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_a_line_4_run_hours'')
+        | float(4)) * 60 }}'
+  - trigger: state
+    entity_id: switch.pump_controller_field_b_line_1
+    to: 'on'
+    for:
+      minutes: '{{ states(''input_number.field_b_line_1_walk_minutes'') | float(25)
+        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_b_line_1_run_hours'')
+        | float(4)) * 60 }}'
+  - trigger: state
+    entity_id: switch.pump_controller_field_b_line_2
+    to: 'on'
+    for:
+      minutes: '{{ states(''input_number.field_b_line_2_walk_minutes'') | float(25)
+        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_b_line_2_run_hours'')
+        | float(4)) * 60 }}'
+  - trigger: state
+    entity_id: switch.pump_controller_field_b_line_3
+    to: 'on'
+    for:
+      minutes: '{{ states(''input_number.field_b_line_3_walk_minutes'') | float(25)
+        if is_state(''input_boolean.irrigation_walk_through_run'', ''on'') else (states(''input_number.field_b_line_3_run_hours'')
+        | float(4)) * 60 }}'
+  - trigger: sun
+    event: sunset
+    id: dark
+    note: A4 waited for dark with nothing else to run.
   conditions:
   - condition: state
     entity_id: input_boolean.irrigation_winter_mode
@@ -207,6 +309,28 @@
   - condition: state
     entity_id: switch.pump_monitor_auto_lines
     state: 'on'
+  - condition: or
+    conditions:
+    - condition: not
+      conditions:
+      - condition: trigger
+        id: dark
+    - condition: and
+      conditions:
+      - condition: state
+        entity_id: input_boolean.irrigation_a4_waiting
+        state: 'on'
+      - condition: state
+        entity_id:
+        - switch.pump_controller_field_a_line_1
+        - switch.pump_controller_field_a_line_2
+        - switch.pump_controller_field_a_line_3
+        - switch.pump_controller_field_a_line_4
+        - switch.pump_controller_field_b_line_1
+        - switch.pump_controller_field_b_line_2
+        - switch.pump_controller_field_b_line_3
+        state: 'off'
+    note: 'At sunset only when nothing is open: never cut a running line short.'
   actions:
   - action: script.irrigation_next_auto_line
   mode: queued
@@ -734,5 +858,40 @@
         '' ~ what ~ '' OK'' }}'
       message: '{{ states(''sensor.pump_monitor_pump_status'') }} — {{ states(''sensor.pump_monitor_pump_pressure'',
         rounded=True) }} psi. {{ now().strftime(''%-I:%M %p'') }}'
+  mode: queued
+  max: 10
+- id: '1797561134146'
+  alias: Irrigation Order Untick
+  description: The run / walk / C order lists on Pump Monitor's Schedule page are
+    only for dragging (Casey 12-17). HA's to-do card always shows a checkbox, and
+    ticking means nothing here (Ready / Skip is on the line tile), so a ticked line
+    is un-ticked at once and stays where it was in the list.
+  triggers:
+  - trigger: state
+    entity_id:
+    - todo.irrigation_run_order
+    - todo.irrigation_walk_order
+    - todo.irrigation_c_order
+    not_to:
+    - unavailable
+    - unknown
+  conditions: []
+  actions:
+  - action: todo.get_items
+    target:
+      entity_id: '{{ trigger.entity_id }}'
+    data:
+      status: completed
+    response_variable: got
+  - repeat:
+      for_each: '{{ got[trigger.entity_id][''items''] | map(attribute=''uid'') | list
+        }}'
+      sequence:
+      - action: todo.update_item
+        target:
+          entity_id: '{{ trigger.entity_id }}'
+        data:
+          item: '{{ repeat.item }}'
+          status: needs_action
   mode: queued
   max: 10
