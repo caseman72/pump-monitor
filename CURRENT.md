@@ -41,7 +41,7 @@ and A4 keeps its place in the night.
   per line, then every auto line closes and the CVs carry the pump until the
   next change. Counted in `input_text.irrigation_run_log`; idle (Skip /
   Error) slots count. If only A4 is left in daylight it opens at sunset.
-- **Double A&B run** (`input_select.irrigation_double_ab`, pick Next Monday):
+- **Double run (A&B, then C)** (`input_select.irrigation_double_ab`, pick Next Monday):
   A&B Fri-Sun, A&B Mon-Wed, C Thu-Sun, normal C Mon-Thu, then normal. Both
   A&B blocks are the same. The select goes back to Off by itself.
 - Settings: walk 20 min, every A and B line the same Run
