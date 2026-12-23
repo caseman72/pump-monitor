@@ -203,13 +203,48 @@
 {{- (now() - timedelta(seconds=state_attr('input_datetime.irrigation_change_time', 'timestamp') | int(28800))).weekday() -}}
 {%- endmacro -%}
 
-{#- Which block the schedule day is in: 'AB' (Fields A, B on solenoids) or 'C'
-    (by hand). Normally Fri-Sun AB, Mon-Thu C. A double A&B run (Casey 12-23,
-    input_select.irrigation_double_ab) makes Mon-Wed AB and Thu-Sun C, then the
-    normal C week. The select is stepped by Irrigation Schedule Change. -#}
+{#- DOUBLE RUN (Casey 12-23, input_boolean.irrigation_double_run): on = the
+    block that is running now is done twice, then the other one twice, then
+    the normal week; 14 days either way. A&B blocks take 3 days, C blocks 4:
+      on during A&B: A&B Fri-Sun, A&B Mon-Wed, C Thu-Sun, C Mon-Thu, normal Fri
+      on during C:   C Mon-Thu, C Fri-Mon, A&B Tue-Thu, A&B Fri-Sun, normal Mon
+    input_select.irrigation_double_run_block holds the out-of-the-ordinary
+    block that is on ('Off' = a normal one); only Schedule Change writes it. -#}
+{%- macro double_block() -%}
+{%- set p = states('input_select.irrigation_double_run_block') -%}
+{{- p if p in ['A&B Mon-Wed', 'C Thu-Sun', 'C Fri-Mon', 'A&B Tue-Thu'] else 'Off' -}}
+{%- endmacro -%}
+
+{#- The block the schedule day is in: 'AB' (solenoids) or 'C' (by hand). -#}
 {%- macro sched_block() -%}
-{%- set d = states('input_select.irrigation_double_ab') -%}
-{%- if sched_day() | int in [0, 1, 2, 3] -%}{{ 'AB' if d == 'A&B this week' else 'C' }}
-{%- else -%}{{ 'C' if d == 'C Thu-Sun' else 'AB' }}
+{%- set p = double_block() -%}
+{%- if p != 'Off' -%}{{ 'AB' if p[0] == 'A' else 'C' }}
+{%- else -%}{{ 'C' if sched_day() | int in [0, 1, 2, 3] else 'AB' }}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- What the change on this schedule day does, as "step|double run block":
+    ab = start an A&B block, c = start a C block, swap = next C line, none.
+    A day HA missed is caught up at the next change. Switched off half way:
+    back to the normal week (an A&B block ends at the next change, a C block
+    runs on to Monday, or to Friday if that comes first). -#}
+{%- macro change_step() -%}
+{%- set d = sched_day() | int -%}
+{%- set on = is_state('input_boolean.irrigation_double_run', 'on') -%}
+{%- set p = double_block() -%}
+{%- if p == 'Off' -%}
+{%- if on and d == 0 -%}ab|A&B Mon-Wed
+{%- elif on and d == 4 -%}swap|C Fri-Mon
+{%- else -%}{{ ['c', 'swap', 'swap', 'swap', 'ab', 'none', 'none'][d] }}|Off
+{%- endif -%}
+{%- elif not on -%}
+{%- if d == 4 -%}ab|Off
+{%- elif p[0] == 'A' -%}{{ 'none' if d in [5, 6] else 'c' }}|Off
+{%- else -%}swap|{{ p if d in [5, 6] else 'Off' }}
+{%- endif -%}
+{%- elif p == 'A&B Mon-Wed' -%}{{ 'none|A&B Mon-Wed' if d in [0, 1, 2] else 'c|C Thu-Sun' }}
+{%- elif p == 'C Thu-Sun' -%}swap|{{ p if d in [3, 4, 5, 6] else 'Off' }}
+{%- elif p == 'C Fri-Mon' -%}{{ 'swap|C Fri-Mon' if d in [4, 5, 6, 0] else 'ab|A&B Tue-Thu' }}
+{%- else -%}{{ 'none|A&B Tue-Thu' if d in [1, 2, 3] else 'c|Off' if d == 0 else 'ab|Off' }}
 {%- endif -%}
 {%- endmacro -%}

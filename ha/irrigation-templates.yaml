@@ -52,13 +52,15 @@
                 'c': rotation('input_select.irrigation_next_c_line').split(',')} }}
           # What the schedule opens next. The day turns at the change time
           # (input_datetime.irrigation_change_time): in a C block the next
-          # change is a C swap, on Thu Friday's first walk-through line; in an
+          # change is a C swap, or the first walk-through line on its last day; in an
           # A&B block the next auto line (sched_block, double run 12-23).
           next: >-
-            {% from 'irrigation.jinja' import next_ready, next_open_line, sched_day, sched_block %}
+            {% from 'irrigation.jinja' import next_ready, next_open_line, sched_day, sched_block, double_block %}
             {% set sd = sched_day() | int %}
+            {% set on = is_state('input_boolean.irrigation_double_run', 'on') %}
+            {% set ab_next = (sd == 3 and not on) or (sd == 0 and on and double_block() == 'C Fri-Mon') %}
             {{ (next_open_line() if sched_block() == 'AB'
-                else next_ready('input_select.irrigation_next_walk_line', true) if sd == 3 and not is_state('input_select.irrigation_double_ab', 'C Thu-Sun')
+                else next_ready('input_select.irrigation_next_walk_line', true) if ab_next
                 else next_ready('input_select.irrigation_next_c_line')) or 'none' }}
           schedule: >-
             {% from 'irrigation.jinja' import sched_block %}

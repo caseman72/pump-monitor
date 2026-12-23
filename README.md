@@ -412,8 +412,8 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
   reload cannot lose a run's end; a Skip or Error line's slot idles for
   its Run Duration; since 12-23 an A&B block is the walk plus three runs
   per line, then the CVs carry the pump until the next change, and
-  **Double run (A&B, then C)** = Next Monday on the Schedule page gives A&B Fri–Sun,
-  A&B Mon–Wed, C Thu–Sun, then the normal week), no-flow → Error, C swap
+  **Double Run** on the Schedule page repeats the block running now, then
+  doubles the other one, then the normal week), no-flow → Error, C swap
   detection, winter mode, Line Health and C Swap Not Seen alerts, the
   Home/Pump lawn zones and their Reset Skip, Pump Monitor Alert: ntfy on a
   recycle problem, a CV error or a failed Pump Shutdown) and

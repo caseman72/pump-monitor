@@ -1319,8 +1319,8 @@ views:
       entities:
       - entity: input_datetime.irrigation_change_time
         name: Change time (the day turns)
-      - entity: input_select.irrigation_double_ab
-        name: Double run (A&B, then C)
+      - entity: input_boolean.irrigation_double_run
+        name: Double Run
       - entity: input_select.irrigation_next_c_line
         name: Next C line (pointer)
       - type: conditional
@@ -1361,7 +1361,9 @@ views:
 
         **A&B block:** the walk, then three full runs per line, then the CVs carry the pump until the next change.
 
-        **Double run (A&B, then C):** while it shows Off, pick *Next Monday* any time before that Monday, also while C is running. That Mon–Wed is a second A&B block, Thu–Sun is Field C by hand (one line a day), then the normal week. It goes back to Off by itself.
+        **Double Run** repeats the block that is running now, then doubles the other one, then the week is normal again and it turns itself off (two weeks in all). On during A&B: A&B Fri–Sun, A&B Mon–Wed, C Thu–Sun, C Mon–Thu. On during C: C Mon–Thu, C Fri–Mon, A&B Tue–Thu, A&B Fri–Sun. C is always by hand, one line a day.{% if is_state('input_boolean.irrigation_double_run', 'on') %}
+
+        **Double Run is on:** {{ 'the block running now repeats at its next change' if is_state('input_select.irrigation_double_run_block', 'Off') else 'in the ' ~ states('input_select.irrigation_double_run_block') ~ ' block' }}.{% endif %}
 
         **Friday walk-through:** at the change time every Ready A/B line is counted; each opens for its *Friday walk* minutes, in the walk order, then the full *Run Duration* runs start in the run order. Set *Walk-through lines left* to 0 to skip the rest.
 

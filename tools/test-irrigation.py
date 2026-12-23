@@ -35,7 +35,8 @@ CODE = {v: k for k, v in SW.items()}
 AUTOMATIONS = ['Irrigation Mode Hand-over', 'Irrigation Schedule Change',
                'Irrigation Auto Line Timer', 'Irrigation Auto Line No Flow']
 SLOT, ENDS = 'input_text.irrigation_run_slot', 'input_datetime.irrigation_run_ends'
-LOG, DOUBLE = 'input_text.irrigation_run_log', 'input_select.irrigation_double_ab'
+LOG = 'input_text.irrigation_run_log'
+DOUBLE, BLOCK = 'input_boolean.irrigation_double_run', 'input_select.irrigation_double_run_block'
 
 
 class Stop(Exception): pass            # `stop:` - ends the whole script / automation run
@@ -115,7 +116,8 @@ class HA:
             'input_datetime.irrigation_change_time': ['08:00:00', {'timestamp': 28800, 'has_date': False}],
             SLOT: ['', {}],
             LOG: ['', {}],
-            DOUBLE: ['Off', {}],
+            DOUBLE: ['off', {}],
+            BLOCK: ['Off', {}],
             ENDS: ['1970-01-01 00:00:00', {'timestamp': 0, 'has_date': True}],
             'switch.pump_monitor_auto_lines': ['off', {}],
             'binary_sensor.pump_monitor_pump_running': ['on', {}],
@@ -638,32 +640,68 @@ def three_equal_runs_then_stop():
     return ha
 
 
+def double_run(arm, blocks, days, off=None, start=-4):
+    """Replay from Monday (day -4) with Double Run switched on at `arm` (and off at `off`); Casey opens or closes
+    the C valve or swaps C lines each morning to suit `blocks`, one letter (A or C) per day from day `start`."""
+    ha = HA(HA_DIR, at(start, '07:55'), a_hours=185 / 60, b_hours=185 / 60, walk_min=20)
+    ha.st['switch.pump_monitor_auto_lines'][0] = 'on'         # as on a Sunday
+    ha.at(arm, lambda: ha.set(DOUBLE, 'on'))
+    if off: ha.at(off, lambda: ha.set(DOUBLE, 'off'))
+    before = 'A'
+    for d, b in enumerate(blocks, start):
+        if b == 'C' and before == 'A': ha.event(at(d, '08:10'), request='off')
+        if b == 'C' and before == 'C': ha.at(at(d, '08:20'), lambda: ha.script('irrigation_start_c_line'))
+        if b == 'A' and before == 'C': ha.event(at(d, '08:10'), request='next')
+        before = b
+    c_seen, state = '', []
+    for d in range(start, start + len(blocks)):
+        ha.run_until(at(d, '10:30'))
+        auto = 'on' if blocks[d - start] == 'A' else 'off'
+        check(ha.is_state('switch.pump_monitor_auto_lines', auto), f'day {d} ({ha.now:%a}): Auto Lines should be {auto}')
+        want = 'Auto (Fields A, B)' if auto == 'on' else 'Manual (Field C)'
+        got = str(ha.render(ha.status['attributes']['schedule']))
+        check(got.strip() == want, f'day {d} ({ha.now:%a}): schedule says {got}')
+        c_seen += next((n for n in '1234' if ha.is_state(f'input_boolean.field_c_line_{n}', 'on')), '-')
+        state.append((ha.states(DOUBLE), ha.states(BLOCK)))
+    for a, b in days:                                         # every A&B block: equal, complete hours
+        for c in LINES:
+            h = sum(((off or ha.now) - on).total_seconds() for _, on, off in ha.runs(c) if at(a, '08:00') <= on < at(b, '08:00')) / 3600
+            check(abs(h - 3 * 185 / 60 - 1 / 3) < .1, f'A&B block from day {a}: {c} got {h:.1f} h')
+    return ha, c_seen, state
+
+
 @test
-def double_ab_run():
-    """Casey 12-23: A&B, A&B, C, C, A&B, C. Two equal 3-day A&B blocks, C from Thursday, a full C week, then normal."""
-    for picked in (at(-2, '12:00'), at(1, '12:00')):       # chosen in the C week before, or during the first block
-        ha = HA(HA_DIR, at(-2, '11:00'), a_hours=185 / 60, b_hours=185 / 60, walk_min=20)
-        ha.at(picked, lambda: ha.set(DOUBLE, 'Next Monday'))
-        ha.event(at(0, '08:10'), request='next')           # Fri wk 1: C2 closed
-        ha.event(at(6, '08:10'), request='off')            # Thu wk 2: C3 opened
-        for d in range(7, 14):                             # Fri - Thu: a C swap each morning
-            ha.at(at(d, '08:20'), lambda: ha.script('irrigation_start_c_line'))
-        ha.event(at(14, '08:10'), request='next')          # Fri wk 3: normal A&B
-        ha.event(at(17, '08:10'), request='off')           # Mon wk 4: normal C
-        c_seen, seen = [], {}
-        for d in range(0, 18):
-            ha.run_until(at(d, '10:00'))
-            c_seen.append(next((f'C{n}' for n in '1234' if ha.is_state(f'input_boolean.field_c_line_{n}', 'on')), '-'))
-            seen[d] = ha.states(DOUBLE)
-        check(c_seen == ['-'] * 6 + ['C3', 'C1', 'C4', 'C2'] * 2 + ['-'] * 3 + ['C3'], f'C lines by day: {c_seen}')
-        check([seen[d] for d in (2, 3, 5, 6, 7, 9, 10, 14, 17)] ==
-              ['Next Monday', 'A&B this week', 'A&B this week', 'C Thu-Sun', 'C Thu-Sun', 'C Thu-Sun', 'Off', 'Off', 'Off'], f'select by day: {seen}')
-        for a, b in ((0, 3), (3, 6), (14, 17)):
-            for c in LINES:
-                h = sum(((off - on).total_seconds() for _, on, off in ha.runs(c) if at(a, '08:00') <= on < at(b, '08:00'))) / 3600
-                check(abs(h - 3 * 185 / 60 - 1 / 3) < .1, f'block from day {a}: {c} got {h:.1f} h')
-        check(not [o for _, on, o in ha.runs() if at(6, '08:00') <= on < at(14, '08:00')], 'no A/B line in the C stretch')
-        check(ha.runs()[0][1] == at(0, '08:10') and any(on == at(3, '08:00') for _, on, _ in ha.runs()), 'blocks should start Fri 08:10 and Mon 08:00')
+def double_run_switched_on_during_ab():
+    """A&B, A&B, C, C, then normal A&B; switched on any time in the first A&B block."""
+    for arm in (at(0, '08:30'), at(1, '12:00'), at(3, '07:00')):
+        ha, c, st = double_run(arm, 'CCCC' + 'AAA' + 'AAA' + 'CCCC' + 'CCCC' + 'AAA' + 'C', [(0, 3), (3, 6), (14, 17)])
+        check(c == '3142' + '------' + '3142' + '3142' + '---' + '3', f'C lines by day: {c}')
+        check([b for _, b in st] == ['Off'] * 7 + ['A&B Mon-Wed'] * 3 + ['C Thu-Sun'] * 4 + ['Off'] * 8, f'block by day: {st}')
+        check(st[13][0] == 'on' and st[14][0] == 'off', 'Double Run should turn itself off on the Monday after C Thu-Sun')
+    return ha
+
+
+@test
+def double_run_switched_on_during_c():
+    """C, C, A&B, A&B, then normal C; switched on any time in the first C block."""
+    for arm in (at(-4, '08:30'), at(-2, '12:00'), at(0, '07:00')):
+        ha, c, st = double_run(arm, 'CCCC' + 'CCCC' + 'AAA' + 'AAA' + 'CCCC' + 'AAA' + 'C', [(4, 7), (7, 10), (14, 17)])
+        check(c == '3142' + '3142' + '------' + '3142' + '---' + '3', f'C lines by day: {c}')
+        check([b for _, b in st] == ['Off'] * 4 + ['C Fri-Mon'] * 4 + ['A&B Tue-Thu'] * 3 + ['Off'] * 11, f'block by day: {st}')
+        check(st[10][0] == 'on' and st[11][0] == 'off', 'Double Run should turn itself off on the Friday')
+    return ha
+
+
+@test
+def double_run_switched_off_early():
+    """Off before the change = a normal week; off half way = back to the normal week at the next change."""
+    normal = 'CCCC' + 'AAA' + 'CCCC' + 'AAA' + 'C'
+    ha, c, st = double_run(at(1, '12:00'), normal, [(0, 3), (7, 10)], off=at(2, '12:00'))
+    check(all(b == 'Off' for _, b in st), f'cancelled before Monday: {st}')
+    ha, c, st = double_run(at(1, '12:00'), 'CCCC' + 'AAA' + 'A' + 'CCC' + 'AAA' + 'C', [(0, 3), (7, 10)], off=at(3, '12:00'))
+    check(st[8] == ('off', 'Off'), f'off on Monday of the second A&B block: C from Tuesday; {st}')
+    ha, c, st = double_run(at(-2, '12:00'), 'CCCC' + 'CCCC' + 'CCC' + 'AAA' + 'C', [(7, 10)], off=at(1, '12:00'))
+    check(st[7] == ('off', 'Off'), f'off on Saturday of the second C block: normal from Monday; {st}')
     return ha
 
 
