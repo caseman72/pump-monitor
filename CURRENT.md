@@ -1,6 +1,6 @@
 # Current state
 
-As of 2026-12-17. What is deployed, who owns what, which limits are
+As of 2026-12-23. What is deployed, who owns what, which limits are
 enforced, what is wired, and what has and has not been tested. The older
 documents keep the reasoning and the history: [SAFETY.md](SAFETY.md) (v3
 design), [PLAN.md](PLAN.md) (v2, the 2026-10-09 water results),
@@ -35,12 +35,24 @@ and A4 keeps its place in the night.
 - After a catch-up the next slot runs its full length from then; the
   rotation does not try to get back to the original clock.
 
+### Blocks (live 2026-12-23; replayed offline, not yet run on water)
+
+- **An A&B block** starts at an 8 AM change: the walk, then three full runs
+  per line, then every auto line closes and the CVs carry the pump until the
+  next change. Counted in `input_text.irrigation_run_log`; idle (Skip /
+  Error) slots count. If only A4 is left in daylight it opens at sunset.
+- **Double A&B run** (`input_select.irrigation_double_ab`, pick Next Monday):
+  A&B Fri-Sun, A&B Mon-Wed, C Thu-Sun, normal C Mon-Thu, then normal. Both
+  A&B blocks are the same. The select goes back to Off by itself.
+- Settings: walk 20 min, every A and B line the same Run
+  Duration, 185 min (less water 170, more 195), step 5 min.
+
 ## Limits enforced
 
 | Limit | Value | Where | Status |
 |---|---|---|---|
 | Field A/B line open without a break | Run Duration + 1 h; Run Duration capped at A 4 h, B 8 h (so at most A 5 h, B 9 h); those caps until HA has sent the setting | Pump Controller | flashed 12-17; the limit it computes seen in its log; **a trip has never been exercised** |
-| Run Duration setting | A 0.5–4 h, B 0.5–8 h (was 24 h) | HA helpers | set 12-17 |
+| Run Duration setting | in minutes: A 30–240, B 30–480 | HA helpers (`..._run_minutes`) | set 12-23 |
 | Unload hold (A1–A3 held open for Pump Monitor) | 300 s, then lines back as they were | Pump Controller | hold and release on the bench 12-12 |
 | Winter Lockout: no field line or lawn zone opens | on all winter | Pump Controller, Home Controller | both on 12-17; Home Controller refused a Manual and an Auto start 12-17 |
 | Lawn zones | each zone's duration | both controllers | unchanged |
@@ -59,9 +71,9 @@ Winter mode is switched keeps its old lockout setting until flipped by hand
 | Piece | Version | Since |
 |---|---|---|
 | Pump Monitor | v3 | 2026-12-14 (pump off) |
-| Pump Controller | run limit, unload snapshot kept in flash | 2026-12-17, all lines off, lockout on |
+| Pump Controller | run limit reads Run Duration in minutes; unload snapshot kept in flash | 2026-12-23, all lines off, lockout on; limits logged 4.1 h (185 min + 1 h) |
 | Home Controller | Winter Lockout (the same as Pump Controller's) | 2026-12-17, all zones off |
-| HA: macros, template block, scripts, automations, Pump Monitor dashboard | as in `ha/` | 2026-12-17, `ruby tools/ha-drift.rb` OK |
+| HA: macros, template block, scripts, automations, Pump Monitor dashboard | as in `ha/` | 2026-12-23, `ruby tools/ha-drift.rb` OK |
 
 HA is in Winter mode: the irrigation automations are disabled and the
 rotation script does nothing. Canal water 2027-04-15, lines from 2027-05-01.

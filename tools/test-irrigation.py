@@ -35,6 +35,7 @@ CODE = {v: k for k, v in SW.items()}
 AUTOMATIONS = ['Irrigation Mode Hand-over', 'Irrigation Schedule Change',
                'Irrigation Auto Line Timer', 'Irrigation Auto Line No Flow']
 SLOT, ENDS = 'input_text.irrigation_run_slot', 'input_datetime.irrigation_run_ends'
+LOG, DOUBLE = 'input_text.irrigation_run_log', 'input_select.irrigation_double_ab'
 
 
 class Stop(Exception): pass            # `stop:` - ends the whole script / automation run
@@ -94,7 +95,7 @@ class HA:
             s[SW[c]] = ['off', {}]
             s[f'input_boolean.{k}'] = ['off', {}]
             s[f'input_select.{k}_status'] = ['Ready' if c in ready else 'Skip', {}]
-            s[f'input_number.{k}_run_hours'] = [str(a_hours if c[0] == 'A' else b_hours), {}]
+            s[f'input_number.{k}_run_minutes'] = [str(round((a_hours if c[0] == 'A' else b_hours) * 60, 1)), {}]
             s[f'input_number.{k}_walk_minutes'] = [str(walk_min), {}]
         for n in '1234':
             s[f'input_boolean.field_c_line_{n}'] = ['off', {}]
@@ -113,6 +114,8 @@ class HA:
             'input_boolean.irrigation_winter_mode': ['off', {}],
             'input_datetime.irrigation_change_time': ['08:00:00', {'timestamp': 28800, 'has_date': False}],
             SLOT: ['', {}],
+            LOG: ['', {}],
+            DOUBLE: ['Off', {}],
             ENDS: ['1970-01-01 00:00:00', {'timestamp': 0, 'has_date': True}],
             'switch.pump_monitor_auto_lines': ['off', {}],
             'binary_sensor.pump_monitor_pump_running': ['on', {}],
@@ -129,6 +132,8 @@ class HA:
     def states(self, eid, **_):
         if eid == 'sun.sun':
             return 'above_horizon' if self.sunrise <= self.now.timetz().replace(tzinfo=None) < self.sunset else 'below_horizon'
+        if eid.startswith('script.'):
+            return 'on' if self.script_running else 'off'
         if eid == 'sensor.irrigation_status':
             return str(self.render(self.status['state']))
         return self.st[eid][0] if eid in self.st else 'unknown'
@@ -229,6 +234,8 @@ class HA:
                     self.sub(step.get('default', []), vars)
             elif 'stop' in step:
                 raise Stop(step['stop'])
+            elif 'wait_template' in step:     # only waits that are over at once are modelled
+                if not self.render(step['wait_template'], vars): raise NotImplementedError(f'wait {step}')
             elif 'delay' in step:
                 if self.kill_at_delay: raise Interrupted
                 self.now += self.duration(step['delay'], vars)
@@ -411,7 +418,7 @@ def check(ok, msg):
 
 def invariants(ha, end, ready):
     """What must hold in every replay, whatever the settings."""
-    hours = lambda c: float(ha.states(f'input_number.field_{c[0].lower()}_line_{c[1]}_run_hours'))
+    hours = lambda c: float(ha.states(f'input_number.field_{c[0].lower()}_line_{c[1]}_run_minutes')) / 60
     walk = float(ha.states('input_number.field_a_line_1_walk_minutes'))
     for c, on, off in ha.runs():
         check(c in ready, f'{c} is not Ready but opened {on:%a %H:%M}')
@@ -426,7 +433,10 @@ def invariants(ha, end, ready):
     runs = ha.runs()
     for (c1, on1, off1), (c2, on2, _) in zip(runs, runs[1:]):
         check(on2 >= (off1 or end) - timedelta(seconds=16), f'{c1} and {c2} open together for more than the 15 s swap at {on2:%a %H:%M}')
-    if ha.is_state('switch.pump_monitor_auto_lines', 'on'):
+    done = all(ha.states(LOG).split(',').count(c) == 3 for c in LINES)      # three slots each: the rotation is over
+    if done and ha.states(SLOT) == '':
+        check(not any(ha.relay.values()), 'the rotation is over but a line is open')
+    elif ha.is_state('switch.pump_monitor_auto_lines', 'on'):
         check(ha.states(SLOT) in LINES and ha.state_attr(ENDS, 'timestamp') > end.timestamp() - 1,
               'the rotation has stopped: no slot with a deadline ahead')
 
@@ -603,6 +613,69 @@ def all_ready_weekend_a4_in_the_dark():
     invariants(ha, ha.now, LINES)
     n = {c: len(ha.runs(c)) for c in LINES}
     check(all(v >= 3 for v in n.values()), f'every line should run at least 3 times by Monday; got {n}')
+    return ha
+
+
+@test
+def three_equal_runs_then_stop():
+    """Casey 12-23: 20 min walk, one run length for all: three full runs each, then nothing until Monday."""
+    for h, starts in ((170 / 60, ('08:00', '09:20', '14:00')), (185 / 60, ('08:00', '09:20', '12:00')), (3.25, ('08:00', '09:20'))):
+        for rise, sset in (((5, 50), (20, 10)), ((5, 20), (20, 50)), ((6, 55), (18, 55))):
+            for start in starts:
+                ha = friday(start, sunrise=rise, sunset=sset, a_hours=h, b_hours=h, walk_min=20)
+                ha.run_until(at(3, '07:59'))
+                what = f'{h * 60:.0f} min, start {start}, sunset {sset}'
+                try:
+                    invariants(ha, ha.now, LINES)
+                    for c in LINES:
+                        took = [round(((off or ha.now) - on).total_seconds() / 3600, 1) for _, on, off in ha.runs(c)]
+                        check(abs(sum(took) - 3 * h - 1 / 3) < .15 and len(took) in (3, 4), f'{c} ran {took}')   # 3: the walk ran on into the first run
+                    check(ha.states(SLOT) == '' and not any(ha.relay.values()), 'the rotation should be over')
+                    check(sum('runs done' in t for _, t, _ in ha.notes) == 1, 'one "Weekend runs done" message')
+                except AssertionError as e:
+                    e.args = (f'{what}: {e}',); e.ha = ha
+                    raise
+    return ha
+
+
+@test
+def double_ab_run():
+    """Casey 12-23: A&B, A&B, C, C, A&B, C. Two equal 3-day A&B blocks, C from Thursday, a full C week, then normal."""
+    for picked in (at(-2, '12:00'), at(1, '12:00')):       # chosen in the C week before, or during the first block
+        ha = HA(HA_DIR, at(-2, '11:00'), a_hours=185 / 60, b_hours=185 / 60, walk_min=20)
+        ha.at(picked, lambda: ha.set(DOUBLE, 'Next Monday'))
+        ha.event(at(0, '08:10'), request='next')           # Fri wk 1: C2 closed
+        ha.event(at(6, '08:10'), request='off')            # Thu wk 2: C3 opened
+        for d in range(7, 14):                             # Fri - Thu: a C swap each morning
+            ha.at(at(d, '08:20'), lambda: ha.script('irrigation_start_c_line'))
+        ha.event(at(14, '08:10'), request='next')          # Fri wk 3: normal A&B
+        ha.event(at(17, '08:10'), request='off')           # Mon wk 4: normal C
+        c_seen, seen = [], {}
+        for d in range(0, 18):
+            ha.run_until(at(d, '10:00'))
+            c_seen.append(next((f'C{n}' for n in '1234' if ha.is_state(f'input_boolean.field_c_line_{n}', 'on')), '-'))
+            seen[d] = ha.states(DOUBLE)
+        check(c_seen == ['-'] * 6 + ['C3', 'C1', 'C4', 'C2'] * 2 + ['-'] * 3 + ['C3'], f'C lines by day: {c_seen}')
+        check([seen[d] for d in (2, 3, 5, 6, 7, 9, 10, 14, 17)] ==
+              ['Next Monday', 'A&B this week', 'A&B this week', 'C Thu-Sun', 'C Thu-Sun', 'C Thu-Sun', 'Off', 'Off', 'Off'], f'select by day: {seen}')
+        for a, b in ((0, 3), (3, 6), (14, 17)):
+            for c in LINES:
+                h = sum(((off - on).total_seconds() for _, on, off in ha.runs(c) if at(a, '08:00') <= on < at(b, '08:00'))) / 3600
+                check(abs(h - 3 * 185 / 60 - 1 / 3) < .1, f'block from day {a}: {c} got {h:.1f} h')
+        check(not [o for _, on, o in ha.runs() if at(6, '08:00') <= on < at(14, '08:00')], 'no A/B line in the C stretch')
+        check(ha.runs()[0][1] == at(0, '08:10') and any(on == at(3, '08:00') for _, on, _ in ha.runs()), 'blocks should start Fri 08:10 and Mon 08:00')
+    return ha
+
+
+@test
+def last_a4_run_waits_for_sunset():
+    """Only A4 is left and it is daylight: nothing opens until sunset, then A4 runs once and the weekend is done."""
+    ha = weekend('B2', '14:30')
+    ha.st[LOG][0] = ','.join(c for c in LINES for _ in range(2 if c == 'A4' else 3))
+    ha.run_until(at(1, '14:31'))
+    check(not any(ha.relay.values()) and ha.is_state('input_boolean.irrigation_a4_waiting', 'on'), 'A4 should wait, nothing open')
+    ha.run_until(at(2, '12:00'))
+    check(ha.opens() == [('Sat 21:00', 'A4')] and not any(ha.relay.values()), f'A4 once at sunset; got {ha.opens()}')
     return ha
 
 

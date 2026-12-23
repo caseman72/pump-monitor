@@ -21,7 +21,11 @@ irrigation_next_auto_line:
     In daylight a Ready A4 is passed over (A4 Waiting for Dark on) and it runs at
     the first slot change in the dark, ahead of the order, without moving the pointer.
     The first full run after the walk starts at the slot that brings A4 into the dark
-    soonest (irrigation.jinja run_start).'
+    soonest (irrigation.jinja run_start). Three slots per line, then stop (Casey 12-23:
+    every line equal): each run slot is added to Irrigation Run Log; once every line
+    has three, every auto line closes and nothing opens until the Monday hand-over
+    (the CVs carry the pump). If only A4 is left and it waits for dark, sunset opens
+    it.'
   mode: single
   sequence:
   - condition: state
@@ -32,15 +36,51 @@ irrigation_next_auto_line:
       walk: "{% from 'irrigation.jinja' import walk_next %}{{ walk_next() != '' }}"
       nxt: "{% from 'irrigation.jinja' import next_auto_line %}{{ next_auto_line() }}"
       plain: "{% from 'irrigation.jinja' import run_plain %}{{ '' if walk else run_plain() }}"
+    note: 'Read before anything changes: run_plain() looks at Walk-through Run to
+      pick the first full run after the walk.'
+  - if:
+    - condition: template
+      value_template: "{{ nxt == '' }}"
+    then:
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.irrigation_run_slot
+      data:
+        value: ''
+    - action: switch.turn_off
+      target:
+        entity_id:
+        - switch.pump_controller_field_a_line_1
+        - switch.pump_controller_field_a_line_2
+        - switch.pump_controller_field_a_line_3
+        - switch.pump_controller_field_a_line_4
+        - switch.pump_controller_field_b_line_1
+        - switch.pump_controller_field_b_line_2
+        - switch.pump_controller_field_b_line_3
+    - if:
+      - condition: template
+        value_template: "{{ plain == 'A4' }}"
+      then:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.irrigation_a4_waiting
+    - action: ntfy.publish
+      target:
+        entity_id: notify.home_casey
+      data:
+        title: "{{ 'A4 left, waits for dark' if plain == 'A4' else '✅ Weekend runs done' }}"
+        message: "{{ 'Every other line has had its three runs; A4 opens at sunset.' if plain == 'A4' else 'Every line has had its three runs.' }} All auto lines closed, the CVs carry the pump. {{ now().strftime('%-I:%M %p') }}"
+    - stop: Nothing left to start
+    note: 'Three slots per line (Casey 12-23). No slot, so the Auto Line Timer has
+      nothing to end.'
+  - variables:
       pointer: "{{ 'input_select.irrigation_next_walk_line' if walk else 'input_select.irrigation_next_auto_line' }}"
       out_of_turn: "{{ not walk and nxt == 'A4' and plain != 'A4' }}"
       passed: "{{ not walk and plain == 'A4' and nxt != 'A4' }}"
       key: "{% from 'irrigation.jinja' import line_key %}{{ line_key(nxt) }}"
       ent: "{% from 'irrigation.jinja' import line_entity %}{{ line_entity(nxt) }}"
       ready: "{{ is_state('input_select.' ~ key ~ '_status', 'Ready') }}"
-      minutes: "{{ states('input_number.' ~ key ~ '_walk_minutes') | float(25) if walk else states('input_number.' ~ key ~ '_run_hours') | float(4) * 60 }}"
-    note: 'Read before anything changes: run_plain() looks at Walk-through Run to
-      pick the first full run after the walk.'
+      minutes: "{{ states('input_number.' ~ key ~ '_walk_minutes') | float(25) if walk else states('input_number.' ~ key ~ '_run_minutes') | float(180) }}"
   - if:
     - condition: template
       value_template: '{{ walk }}'
@@ -61,6 +101,15 @@ irrigation_next_auto_line:
     note: 'Friday walk-through (Casey 12-16): Walk-through Run marks this slot as
       a walk. The count is cleared once the walk is over (also when lines are left
       but none of them is Ready any more).'
+  - if:
+    - condition: template
+      value_template: '{{ not walk }}'
+    then:
+    - action: input_text.set_value
+      target:
+        entity_id: input_text.irrigation_run_log
+      data:
+        value: "{{ (states('input_text.irrigation_run_log').split(',') | select('in', ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3']) | list + [nxt]) | join(',') }}"
   - action: input_text.set_value
     target:
       entity_id: input_text.irrigation_run_slot
@@ -133,7 +182,7 @@ irrigation_next_auto_line:
         is on).'
     - if:
       - condition: template
-        value_template: "{% from 'irrigation.jinja' import next_open_line %}{{ next_open_line() == '' }}"
+        value_template: "{% from 'irrigation.jinja' import next_ready %}{{ next_ready('input_select.irrigation_next_auto_line') == '' }}"
       then:
       - action: ntfy.publish
         target:

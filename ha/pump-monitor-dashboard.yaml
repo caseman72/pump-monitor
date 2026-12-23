@@ -1319,6 +1319,8 @@ views:
       entities:
       - entity: input_datetime.irrigation_change_time
         name: Change time (the day turns)
+      - entity: input_select.irrigation_double_ab
+        name: Double A&B run
       - entity: input_select.irrigation_next_c_line
         name: Next C line (pointer)
       - type: conditional
@@ -1356,6 +1358,10 @@ views:
     - type: markdown
       content: |-
         **Week:** Mon–Thu Field C by hand (Manual) · Fri–Sun Fields A, B on solenoids (Auto). At the change time ({{ today_at(states('input_datetime.irrigation_change_time')).strftime('%-I:%M %p') }}): Mon → Manual, Fri → Auto, Tue–Thu → swap reminder.
+
+        **A&B block:** the walk, then three full runs per line, then the CVs carry the pump until the next change.
+
+        **Double A&B run:** pick *Next Monday* before that Monday. Mon–Wed is a second A&B block, Thu–Sun is Field C by hand (one line a day), then the normal week. It goes back to Off by itself.
 
         **Friday walk-through:** at the change time every Ready A/B line is counted; each opens for its *Friday walk* minutes, in the walk order, then the full *Run Duration* runs start in the run order. Set *Walk-through lines left* to 0 to skip the rest.
 
@@ -1438,7 +1444,7 @@ views:
         row:
           entity: input_number.field_a_line_1_gpm
           name: Total GPM
-      - entity: input_number.field_a_line_1_run_hours
+      - entity: input_number.field_a_line_1_run_minutes
         name: Run Duration
       - entity: input_number.field_a_line_1_walk_minutes
         name: Friday walk
@@ -1504,7 +1510,7 @@ views:
         row:
           entity: input_number.field_a_line_2_gpm
           name: Total GPM
-      - entity: input_number.field_a_line_2_run_hours
+      - entity: input_number.field_a_line_2_run_minutes
         name: Run Duration
       - entity: input_number.field_a_line_2_walk_minutes
         name: Friday walk
@@ -1570,7 +1576,7 @@ views:
         row:
           entity: input_number.field_a_line_3_gpm
           name: Total GPM
-      - entity: input_number.field_a_line_3_run_hours
+      - entity: input_number.field_a_line_3_run_minutes
         name: Run Duration
       - entity: input_number.field_a_line_3_walk_minutes
         name: Friday walk
@@ -1636,7 +1642,7 @@ views:
         row:
           entity: input_number.field_a_line_4_gpm
           name: Total GPM
-      - entity: input_number.field_a_line_4_run_hours
+      - entity: input_number.field_a_line_4_run_minutes
         name: Run Duration
       - entity: input_number.field_a_line_4_walk_minutes
         name: Friday walk
@@ -1711,7 +1717,7 @@ views:
         row:
           entity: input_number.field_b_line_1_gpm
           name: Total GPM
-      - entity: input_number.field_b_line_1_run_hours
+      - entity: input_number.field_b_line_1_run_minutes
         name: Run Duration
       - entity: input_number.field_b_line_1_walk_minutes
         name: Friday walk
@@ -1777,7 +1783,7 @@ views:
         row:
           entity: input_number.field_b_line_2_gpm
           name: Total GPM
-      - entity: input_number.field_b_line_2_run_hours
+      - entity: input_number.field_b_line_2_run_minutes
         name: Run Duration
       - entity: input_number.field_b_line_2_walk_minutes
         name: Friday walk
@@ -1843,7 +1849,7 @@ views:
         row:
           entity: input_number.field_b_line_3_gpm
           name: Total GPM
-      - entity: input_number.field_b_line_3_run_hours
+      - entity: input_number.field_b_line_3_run_minutes
         name: Run Duration
       - entity: input_number.field_b_line_3_walk_minutes
         name: Friday walk

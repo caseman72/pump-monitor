@@ -383,7 +383,7 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
 - `valve_math.h` — pulse-counter math shared by both valves
 - `components/pca9554/` — local override of ESPHome's expander driver that
   preserves relay states across reboot/OTA (keeps the ICE loop closed)
-- `pump-controller.yaml` — 2nd C6/Canaduino board: the 2 pump lawn zones (Auto = the `sprinkler:` controller via its main switch and Run Zone buttons; Hand = the zone switches, plain on/off, restored across reboots, Auto locked out while any is open), the Field A lines on REL3–REL6 and Field B Lines 1–3 on ANALOG OUT AO1–AO3 into High-trigger 5 V relay modules (wired in the PLC box 2026-12-07 and relay-checked with the 24 VAC common disconnected; not yet run on solenoids), a `Total` open-time sensor per line/zone kept in flash, the field **run limit** (2026-12-17: a Field A/B line open longer than its Run Duration from HA + 1 h is closed by the board itself, counted on the relay and kept in flash; Run Duration capped at A 4 h / B 8 h, which also applies until HA has sent it; a trip shows on `Field Run Limit` and HA notifies; flashed 12-17, a trip not yet exercised), DS3231 RTC as a time source, `RTC Zone N` timestamp sensors stamped at every Auto zone start
+- `pump-controller.yaml` — 2nd C6/Canaduino board: the 2 pump lawn zones (Auto = the `sprinkler:` controller via its main switch and Run Zone buttons; Hand = the zone switches, plain on/off, restored across reboots, Auto locked out while any is open), the Field A lines on REL3–REL6 and Field B Lines 1–3 on ANALOG OUT AO1–AO3 into High-trigger 5 V relay modules (wired in the PLC box 2026-12-07 and relay-checked with the 24 VAC common disconnected; not yet run on solenoids), a `Total` open-time sensor per line/zone kept in flash, the field **run limit** (2026-12-17: a Field A/B line open longer than its Run Duration from HA (minutes since 12-23) + 1 h is closed by the board itself, counted on the relay and kept in flash; Run Duration capped at A 4 h / B 8 h, which also applies until HA has sent it; a trip shows on `Field Run Limit` and HA notifies; flashed 12-17, a trip not yet exercised), DS3231 RTC as a time source, `RTC Zone N` timestamp sensors stamped at every Auto zone start
 - `home-controller.yaml` — the 4 house lawn zones, same Auto/Hand model, totals and Winter Lockout (flashed 2026-12-17)
 - `docs/controllers.md` — pump-controller / home-controller in HA: display names, Auto vs Manual, blowout and repair steps, totals
 - `ha/` — Home Assistant pieces kept in git: `pump-unload.yaml` (Pump
@@ -410,7 +410,10 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
   Manual/Auto hand-over, auto-line timer (ends each slot of the A/B
   rotation at the time stored in Irrigation Run Ends, so an HA restart or
   reload cannot lose a run's end; a Skip or Error line's slot idles for
-  its Run Duration), no-flow → Error, C swap
+  its Run Duration; since 12-23 an A&B block is the walk plus three runs
+  per line, then the CVs carry the pump until the next change, and
+  **Double A&B run** = Next Monday on the Schedule page gives A&B Fri–Sun,
+  A&B Mon–Wed, C Thu–Sun, then the normal week), no-flow → Error, C swap
   detection, winter mode, Line Health and C Swap Not Seen alerts, the
   Home/Pump lawn zones and their Reset Skip, Pump Monitor Alert: ntfy on a
   recycle problem, a CV error or a failed Pump Shutdown) and
@@ -419,7 +422,7 @@ the Field A schedule and hand-over) is in [PLAN.md](PLAN.md) section 12.
   Friday walk, Field C) are three Local To-do lists on the Schedule page: drag
   with the list's menu → Reorder items, then Apply (checkboxes hidden with card_mod; a ticked line is
   un-ticked at once by Irrigation Order Untick: ticking means nothing); the per-line run
-  duration and Friday walk minutes are on the Setup page, where each line also shows
+  and Friday walk minutes are on the Setup page, where each line also shows
   its GPM (heads × the nozzle's rate, read-only; with Nozzle = Total GPM a typed
   Total GPM box shows instead)
 - `testing-files/test-ao-relay.yaml` — bench rig and results (2026-12-05) for driving relay modules from the PLC's ANALOG OUT: why Field B needs High-trigger modules, the 49 % = 5 V level, the immediate flash write

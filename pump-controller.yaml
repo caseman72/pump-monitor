@@ -65,7 +65,7 @@
 #   HA is there (HA's rotation ends a run at its Run Duration; this is the
 #   backstop for a lost HA, a lost network, or a line opened by hand and
 #   forgotten). The Run Duration is HA's own setting, read over the API
-#   (input_number.field_<a|b>_line_<n>_run_hours) and capped at
+#   (input_number.field_<a|b>_line_<n>_run_minutes, minutes) and capped at
 #   field_<a|b>_run_max_h; until HA has sent it (a boot with HA down) that
 #   cap applies. The time open is counted on the RELAY and kept in flash, so
 #   a reboot does not start it over and switching an open line "on" again
@@ -832,11 +832,11 @@ interval:
             if (sw[i]->state) (*total[i])++;
           static const char *const line[7] = {"A1", "A2", "A3", "A4", "B1", "B2", "B3"};
           uint32_t *run[7] = {&id(open_run_field_a_line_1), &id(open_run_field_a_line_2), &id(open_run_field_a_line_3), &id(open_run_field_a_line_4), &id(open_run_field_b_line_1), &id(open_run_field_b_line_2), &id(open_run_field_b_line_3)};
-          sensor::Sensor *set[7] = {id(run_hours_field_a_line_1), id(run_hours_field_a_line_2), id(run_hours_field_a_line_3), id(run_hours_field_a_line_4), id(run_hours_field_b_line_1), id(run_hours_field_b_line_2), id(run_hours_field_b_line_3)};
+          sensor::Sensor *set[7] = {id(run_minutes_field_a_line_1), id(run_minutes_field_a_line_2), id(run_minutes_field_a_line_3), id(run_minutes_field_a_line_4), id(run_minutes_field_b_line_1), id(run_minutes_field_b_line_2), id(run_minutes_field_b_line_3)};
           static uint32_t logged_s[7] = {0, 0, 0, 0, 0, 0, 0};
           for (int i = 0; i < 7; i++) {
             float max_h = i < 4 ? ${field_a_run_max_h} : ${field_b_run_max_h};
-            float h = set[i]->state;                       // NAN until HA has sent it
+            float h = set[i]->state / 60.0f;               // minutes in HA (12-23); NAN until HA has sent it
             bool from_ha = !std::isnan(h);
             if (!from_ha || h > max_h) h = max_h;
             if (h < 0.0f) h = 0.0f;
@@ -968,32 +968,32 @@ sprinkler:
 sensor:
   # --- Run Duration per field line, from HA, for the RUN LIMIT (header) ---
   - platform: homeassistant
-    id: run_hours_field_a_line_1
-    entity_id: input_number.field_a_line_1_run_hours
+    id: run_minutes_field_a_line_1
+    entity_id: input_number.field_a_line_1_run_minutes
     internal: true
   - platform: homeassistant
-    id: run_hours_field_a_line_2
-    entity_id: input_number.field_a_line_2_run_hours
+    id: run_minutes_field_a_line_2
+    entity_id: input_number.field_a_line_2_run_minutes
     internal: true
   - platform: homeassistant
-    id: run_hours_field_a_line_3
-    entity_id: input_number.field_a_line_3_run_hours
+    id: run_minutes_field_a_line_3
+    entity_id: input_number.field_a_line_3_run_minutes
     internal: true
   - platform: homeassistant
-    id: run_hours_field_a_line_4
-    entity_id: input_number.field_a_line_4_run_hours
+    id: run_minutes_field_a_line_4
+    entity_id: input_number.field_a_line_4_run_minutes
     internal: true
   - platform: homeassistant
-    id: run_hours_field_b_line_1
-    entity_id: input_number.field_b_line_1_run_hours
+    id: run_minutes_field_b_line_1
+    entity_id: input_number.field_b_line_1_run_minutes
     internal: true
   - platform: homeassistant
-    id: run_hours_field_b_line_2
-    entity_id: input_number.field_b_line_2_run_hours
+    id: run_minutes_field_b_line_2
+    entity_id: input_number.field_b_line_2_run_minutes
     internal: true
   - platform: homeassistant
-    id: run_hours_field_b_line_3
-    entity_id: input_number.field_b_line_3_run_hours
+    id: run_minutes_field_b_line_3
+    entity_id: input_number.field_b_line_3_run_minutes
     internal: true
   # --- Open time per line/zone (see the open_* globals) ---
   - platform: template

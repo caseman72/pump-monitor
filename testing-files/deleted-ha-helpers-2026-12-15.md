@@ -277,3 +277,23 @@ Both were 4.0 h when deleted.
   mode: box
   unit_of_measurement: h
 ```
+
+`field_b_run_hours` was still in HA on 2026-12-23 (4.0 h, used by nothing);
+deleted then.
+
+## input_number.field_a_line_1_run_hours ... field_b_line_3_run_hours (deleted 2026-12-23, Casey)
+
+Seven helpers, replaced by `..._run_minutes` (A 30-240, B 30-480, step 5, set to
+185), which the rotation, the Setup page and Pump Controller's run limit read.
+All were 3.08 h when deleted.
+
+```yaml
+- id: field_a_line_1_run_hours   # same for A2-A4; B1-B3 with max: 8
+  name: Field A Line 1 Run Hours
+  icon: mdi:timer-sand
+  min: 0.5
+  max: 4
+  step: 0.01   # 0.5 until 2026-12-23
+  mode: box
+  unit_of_measurement: h
+```

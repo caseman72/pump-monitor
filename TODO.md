@@ -1032,8 +1032,83 @@ screenshot reading needed for future line runs.
       terminal (not pond earth). Reads 5.05 V (240 Ω) to 1.09 V (33 Ω),
       33 mA max. US-standard senders are 240 Ω EMPTY / 33 Ω FULL - verify
       with a meter by lifting the float. Not linear in volts: invert the
-      divider (R = 330·V/(12−V)) then map ohms → inches, then a two-point
-      calibrate_linear from a tape measure at float-down / float-up.
+      divider (R = 330·V/(12−V)) then map ohms → inches, ~~then a two-point
+      calibrate_linear from a tape measure at float-down / float-up~~ with
+      the bench table below (it is stepped, so two points are not enough).
+      **Bench, Casey 2026-12-18** (meter on the bare sender, float moved by
+      hand along a tape; inch marks twice, agreeing within 0.1 Ω, then the
+      half-inch marks once):
+
+      | float, in from the top stop | Ω |
+      |---|---|
+      | 0 / 0.5 | 33.1 / 33.2 |
+      | 1 / 1.5 | 43.0, 43.1 / 43.2 |
+      | 2 / 2.5 | 53.1, 53.2 / 53.4 |
+      | 3 | 65.3, 65.2 |
+      | 3.5 / 4 | 77.2 / 77.3, 77.2 |
+      | 4.5 / 5 | 89.3 / 89.5 |
+      | 5.5 | 104.3 |
+      | 6 / 6.5 | 119.3 / 119.3 |
+      | 7 / 7.5 | 131.3 / 131.4 |
+      | 8 | 143.3 |
+      | 8.5 | 243.1 |
+
+      Verified: 33 Ω at the top (full), 243 Ω at the bottom; **11 fixed
+      values** (steps of 10, 10, 12, 12, 12, 15, 15, 12, 12, 100 Ω): a reed
+      ladder, not a smooth wiper. **Switch points measured (Casey 12-18,
+      float moving DOWN)**: tape hooked on the flange, read at the top of the
+      float; at the top stop the float top is at 13/16 in; 243 Ω appears at
+      9 1/8 in, 8 5/16 in down. The float goes a little lower than that
+      (Casey: about the hysteresis gap; bottom stop not measured), still
+      243 Ω, so usable travel is **8 5/16 in** (not 11). Each value first
+      appears at:
+
+      | Ω | 33 | 43 | 53 | 65 | 77 | 89 | 104 | 119 | 131 | 143 | 243 |
+      |---|---|---|---|---|---|---|---|---|---|---|---|
+      | tape, in | 13/16 (top stop) | 1 15/16 | 2 9/16 | 3 3/8 | 4 3/16 | 5 | 5 7/8 | 6 3/4 | 7 1/2 | 8 3/8 | 9 1/8 |
+      | in low (tape − 13/16) | 0 | 1 1/8 | 1 3/4 | 2 9/16 | 3 3/8 | 4 3/16 | 5 1/16 | 5 15/16 | 6 11/16 | 7 9/16 | 8 5/16 |
+      | AI2 volts, 330 Ω from 12.0 V (calculated) | 1.09 | 1.39 | 1.67 | 1.98 | 2.28 | 2.56 | 2.88 | 3.19 | 3.42 | 3.63 | 5.09 |
+
+      Falling bands are 3/4 to 7/8 in except 33 Ω (1 1/8) and 43 Ω (5/8);
+      243 Ω covers only the short stretch from 8 5/16 in low to the bottom
+      stop.
+      **Float moving UP (Casey 12-18)**, same tape: each value first appears
+      at 143 Ω 8 11/16, 131 7 15/16, 119 7 1/16, 104 6 5/16, 89 5 1/2,
+      77 4 11/16, 65 3 11/16 (Casey: "1 in?" - it is 1 in above the 77 point,
+      the others are 3/4-15/16; recheck), 53 3 1/8, 43 2 1/4, 33 1 5/16.
+      So each boundary has two positions, in inches low (tape − 13/16):
+
+      | boundary | 33/43 | 43/53 | 53/65 | 65/77 | 77/89 | 89/104 | 104/119 | 119/131 | 131/143 | 143/243 |
+      |---|---|---|---|---|---|---|---|---|---|---|
+      | crossed falling at | 1 1/8 | 1 3/4 | 2 9/16 | 3 3/8 | 4 3/16 | 5 1/16 | 5 15/16 | 6 11/16 | 7 9/16 | 8 5/16 |
+      | crossed rising at | 1/2 | 1 7/16 | 2 5/16 | 2 7/8 | 3 7/8 | 4 11/16 | 5 1/2 | 6 1/4 | 7 1/8 | 7 7/8 |
+      | gap | 5/8 | 5/16 | 1/4 | 1/2 | 5/16 | 3/8 | 7/16 | 7/16 | 7/16 | 7/16 |
+
+      Hysteresis averages 0.41 in, about half a step: a value alone does not
+      give the level, but each CHANGE does (falling change = the falling
+      row, rising change = the rising row). The inch and half-inch passes
+      above ran upward (photos) and fit the rising row at all ten points if
+      their zero was ~3/8 in on this tape; the two rows here supersede them.
+      Casey: the gap should be one constant (magnet size / reed pull-in vs
+      release). The data agrees within hand-reading error: median 7/16 in,
+      eight of ten within 1/8, the other two (33/43 at 5/8, 53/65 at 1/4)
+      3/16 off. Firmware: falling row + one 7/16 in gap, unless a recheck
+      of 33/43 shows that one really is wider.
+      **Mounting idea (Casey 12-18):** raise the sender 5/8 in, so at full
+      the float hangs 5/8 in below its top stop. Every switch point then
+      comes 5/8 in sooner: 43 Ω at 1/2 in low, 53 at 1 1/8, 65 at 1 15/16,
+      77 at 2 3/4, 89 at 3 9/16, 104 at 4 7/16, 119 at 5 5/16, 131 at
+      6 1/16, 143 at 6 15/16, 243 at 7 11/16 (range ends there).
+      **Setting it (Casey 12-18):** with the pond full (water at the
+      overflow lip), start at 33 Ω and raise the sender until the meter
+      flips to 43 Ω, mark it, then drop the sender 1/2 in and clamp. No
+      need to know where the waterline sits on the float.
+      With the rising row: after a 1/2 in drop, 33 Ω would come back only
+      with the pond 1/8 in OVER the lip (33/43 gap is 5/8). Drop 3/4 in
+      instead: 43 Ω at 3/4 in low falling, back to 33 Ω at 1/8 in low rising.
+      Not checked: where the waterline sits on the float (do that in a
+      bucket against the overflow lip height). Tightest pair at AI2 is 131 /
+      143 Ω, 0.22 V apart: the 12 V constant must be right within ~3 %.
       Measure the actual 12 V rail and use it as the constant (raw supply,
       not regulated). Mount it at the TOP (Casey 12-15): float at its top stop = the top of the
       overflow pipe (0 = full), reported as inches low 0, 1, 2 ... inside a holed 2"
@@ -1047,25 +1122,28 @@ screenshot reading needed for future line runs.
       + 2× Shelly 80A CTs** (ordered 08-31). HA sees motor load directly
       (native Shelly integration, local). Gives the staged controller a
       real motor-load floor instead of inferring it from pressure.
-      - **⚠️ Raw Shelly readings are 1.5× HIGH — correct in HA, not the
-        app.** The Gen3 50A firmware only offers a 50A CT type; the 80A
-        CTs (needed to get two legs) put out more signal per amp than the
-        50A clamp it expects. Wired as planned (L1→N power, 120.5 V, one
-        80A CT per leg) — legs match to 0.1 %, PF 0.93 = nameplate, so the
-        wiring/phase reference is right; only the magnitude is off. Raw
-        32.3-32.5 A / 3,644 W per leg vs three independent sources at
-        ~20-21 A: the electrician's clamp when the leads went to 10 AWG,
-        the 2024 Sense plateaus (4.4-4.8 kW), and the pump curve. Ratio
-        1.5 = 32.3/21.5 (line-4 Sense 4.81 kW). **Correction factor =
-        50/80 on current, power, VA, and energy** (voltage and PF are
-        unaffected). Corrected: **20.2 A, 4,517 W** on an 18-head line ≈
-        88 % of the 4.9 kW nameplate. HA templates `Pump Amps` (leg 1 ×
-        50/80 — one current through both legs, never sum), `Pump Power`
-        and `Pump Energy` (A + B, × 50/80); feed the Schedule F utility
-        meters from these, never the raw entities. Side effect: the input
-        clips at ~33 A true instead of 50, so start inrush flat-tops —
-        harmless for monitoring. Factor is inferred from the cross-checks;
-        one clamp-meter reading beside the Shelly's would make it exact.
+      - **Shelly readings are correct as they are — do NOT apply 50/80 in
+        HA.** Both channels are set to `ct_type: 80A` on the Shelly
+        (checked 2026-12-22), so it scales the 80A CTs itself. HA's
+        `Pump Power` and `Pump Energy` are plain A + B. Leg current is one
+        current through both legs, never sum it.
+        - History: from install (2026-09-06) until 2026-09-08 between 12
+          and 1 PM the Shelly assumed 50A CTs and read 1.6× high (32.3 A
+          raw, 20.2 A true); HA multiplied by 50/80 until the clamp type
+          was changed. The cross-checks agreed with the corrected values:
+          the electrician's clamp (~20-21 A), the 2024 Sense plateaus
+          (4.4-4.8 kW), and the pump curve. 4,517 W on an 18-head line ≈
+          88 % of the 4.9 kW nameplate. Legs match to 0.1 % and PF 0.93 =
+          nameplate, so the wiring is right.
+        - **Season total is ~110-120 kWh high** (about 3 %): the Shelly's
+          own energy counters still hold those first two days at 1.6×, so
+          Pump Energy jumped ~121 kWh in the hour the factor was removed.
+          Not corrected in HA's 3,689 kWh for 2026.
+        - **2026 season estimate: ~18,900 kWh, ~$2,082 at $0.11/kWh.**
+          Water on Apr 18 (evening), pump stopped Oct 9. Metered Sep 9 -
+          Oct 9: 3,331 kWh. Apr 19 - Sep 8 (143 days) estimated at the
+          metered average, 109.1 kWh/day (Sep 9 - Oct 8, 30 days). Assumes
+          the pump ran from Apr 18 and spring/summer days match September.
       - Wiring (240 V single-phase pump, US split-phase): power the EM
         from **L1→N (120 V)**, one 80A CT per leg (ch A = L1, ch B = L2),
         CT arrows toward the load. Each channel reads I×120 V, **A + B =

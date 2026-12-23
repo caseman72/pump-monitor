@@ -253,7 +253,10 @@ The December 16 measurements suggest approximately 95,000 gallons full,
 The old pond indicator is offline.
 
 **Change.** Calibrate the [planned sender](TODO.md#L1028) inch by inch
-relative to the overflow lip. Display inches low, trend, estimated supply
+relative to the overflow lip. *(12-18: bench ohms per inch measured, table
+in the TODO item: 11 steps ~0.84 in apart, switch points measured both ways (they differ
+by ~0.4 in), 8 5/16 in of usable travel. Still to do: the check in water
+against the lip.)* Display inches low, trend, estimated supply
 deficit, and estimated inflow. Mark overflow, out-of-range readings, and
 missing data so the display does not imply false precision.
 

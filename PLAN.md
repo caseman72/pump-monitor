@@ -240,8 +240,9 @@ long-term statistics give week/month views for free; no HA math needed.
   Time` (Casey: not needed). The pulse time stays in the log line.
 
 Power and cost: the Shelly stays the meter and HA's `utility_meter` stays
-the kWh ledger for Schedule F (already designed in TODO §5; needs the
-50/80 correction). pump-monitor imports instantaneous kW only, for $/hour,
+the kWh ledger for Schedule F (already designed in TODO §5; no
+50/80 correction: the Shelly is set to 80A CTs). pump-monitor imports
+instantaneous kW only, for $/hour,
 wire-to-water efficiency, and the power faults. New number: `Energy Rate`
 (¢/kWh). kW is never used for a safety action.
 

@@ -129,7 +129,11 @@
     (one short run per Ready A/B line); Monday clears it (12-16). Monday also puts
     the C and walk pointers back to the top of their orders; the ntfy messages work
     the next line out from the pointers just set (the status sensor may not have caught
-    up yet).'
+    up yet). Blocks (Casey 12-23): an A&B block starts at a change, does the walk and
+    three runs per line, then the CVs carry the pump until the next change. Double A&B
+    (input_select.irrigation_double_ab): Next Monday = Monday starts another A&B block
+    instead of C, C runs Thu-Sun (all four lines) and then the normal C week;
+    this automation steps the select back to Off.'
   triggers:
   - trigger: time
     at: input_datetime.irrigation_change_time
@@ -140,10 +144,38 @@
   actions:
   - choose:
     - conditions:
-      - condition: time
-        weekday:
-        - mon
+      - condition: or
+        conditions:
+        - condition: and
+          conditions:
+          - condition: time
+            weekday:
+            - mon
+          - condition: not
+            conditions:
+            - condition: state
+              entity_id: input_select.irrigation_double_ab
+              state:
+              - Next Monday
+              - C Thu-Sun
+        - condition: and
+          conditions:
+          - condition: time
+            weekday:
+            - thu
+            - fri
+          - condition: state
+            entity_id: input_select.irrigation_double_ab
+            state:
+            - A&B this week
       sequence:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.irrigation_double_ab
+        data:
+          option: "{{ 'C Thu-Sun' if now().weekday() in [3, 4] else 'Off' }}"
+        note: 'Double A&B run (12-23): the second A&B block also takes 3 days, so C starts
+          on Thursday (Friday only if HA missed Thursday).'
       - action: counter.reset
         target:
           entity_id: counter.irrigation_walk_through_lines_left
@@ -154,6 +186,12 @@
         target:
           entity_id: input_boolean.irrigation_a4_waiting
         note: A4 Waiting for Dark is per weekend (12-17).
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.irrigation_run_log
+        data:
+          value: ''
+        note: Three run slots per line are counted per weekend (12-23).
       - action: input_select.select_option
         target:
           entity_id: input_select.irrigation_next_walk_line
@@ -177,19 +215,58 @@
         target:
           entity_id: notify.home_casey
         data:
-          title: "\U0001F590️ Monday: Manual"
+          title: "\U0001F590️ {{ now().strftime('%A') }}: Manual"
           message: Open Field {% from 'irrigation.jinja' import next_ready %}{{ next_ready('input_select.irrigation_next_c_line')
             }} at the hand valve. The running auto line ({{ states('sensor.irrigation_status')
             }}) closes and the CVs close once the pressure drops.
     - conditions:
-      - condition: time
-        weekday:
-        - fri
+      - condition: or
+        conditions:
+        - condition: and
+          conditions:
+          - condition: time
+            weekday:
+            - fri
+          - condition: not
+            conditions:
+            - condition: state
+              entity_id: input_select.irrigation_double_ab
+              state:
+              - A&B this week
+              - C Thu-Sun
+        - condition: and
+          conditions:
+          - condition: time
+            weekday:
+            - mon
+          - condition: state
+            entity_id: input_select.irrigation_double_ab
+            state:
+            - Next Monday
       sequence:
+      - wait_template: "{{ is_state('script.irrigation_next_auto_line', 'off') }}"
+        timeout:
+          minutes: 1
+        note: A line change in its 15 s swap right at the change time finishes first
+          (the script would refuse the new block's start).
+      - variables:
+          under_way: "{{ is_state('switch.pump_monitor_auto_lines', 'on') and ['input_boolean.field_c_line_1', 'input_boolean.field_c_line_2', 'input_boolean.field_c_line_3', 'input_boolean.field_c_line_4'] | select('is_state', 'on') | list | count == 0 }}"
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.irrigation_double_ab
+        data:
+          option: "{{ 'A&B this week' if now().weekday() == 0 else 'Next Monday' if is_state('input_select.irrigation_double_ab', 'Next Monday') else 'Off' }}"
+        note: 'Double A&B run (12-23): Monday starts the second block.'
       - action: input_boolean.turn_off
         target:
           entity_id: input_boolean.irrigation_a4_waiting
         note: A4 Waiting for Dark is per weekend (12-17).
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.irrigation_run_log
+        data:
+          value: ''
+        note: Three run slots per line are counted per weekend (12-23).
       - action: input_select.select_option
         target:
           entity_id: input_select.irrigation_next_walk_line
@@ -230,17 +307,56 @@
         target:
           entity_id: notify.home_casey
         data:
-          title: "\U0001F916 Friday: Auto"
-          message: Close the Field C line ({{ states('sensor.irrigation_status') }}).
-            {% from 'irrigation.jinja' import next_open_line %}{{ next_open_line()
-            }} opens once the pressure rises; CV primary at 50 %.
+          title: "\U0001F916 {{ now().strftime('%A') }}: Auto"
+          message: "{% from 'irrigation.jinja' import next_open_line %}{{ 'A new A&B block starts: ' ~ next_open_line() ~ ' opens now.' if under_way else 'Close the Field C line (' ~ states('sensor.irrigation_status') ~ '). ' ~ next_open_line() ~ ' opens once the pressure rises; CV primary at 50 %.' }}"
+      - if:
+        - condition: template
+          value_template: '{{ under_way }}'
+        then:
+        - action: script.irrigation_next_auto_line
+        note: 'Auto Lines is on already and no C line is running: no valve to wait for,
+          so start the block here. With a C line still open the hand-over starts it.'
     - conditions:
-      - condition: time
-        weekday:
-        - tue
-        - wed
-        - thu
+      - condition: or
+        conditions:
+        - condition: and
+          conditions:
+          - condition: time
+            weekday:
+            - tue
+            - wed
+            - thu
+          - condition: not
+            conditions:
+            - condition: state
+              entity_id: input_select.irrigation_double_ab
+              state:
+              - A&B this week
+        - condition: and
+          conditions:
+          - condition: time
+            weekday:
+            - fri
+            - sat
+            - sun
+            - mon
+          - condition: state
+            entity_id: input_select.irrigation_double_ab
+            state:
+            - C Thu-Sun
       sequence:
+      - if:
+        - condition: time
+          weekday:
+          - mon
+        then:
+        - action: input_select.select_option
+          target:
+            entity_id: input_select.irrigation_double_ab
+          data:
+            option: 'Off'
+          note: 'Thu-Sun was one whole C round (12-23); the normal C week follows on
+            from where the C pointer is.'
       - action: ntfy.publish
         target:
           entity_id: notify.home_casey
@@ -721,7 +837,7 @@
 - id: '1797353004401'
   alias: Irrigation C Swap Not Seen
   description: >-
-    Tue-Thu, 2 h after the change time: if no Field C line was marked since (no swap dip, no
+    Tue-Sun when Field C is running by hand, 2 h after the change time: if no Field C line was marked since (no swap dip, no
     'C swapped' press), say so. Catches a swap someone did without a dip (close first, then
     open) or one that never happened. Heads-up only.
   triggers:
@@ -735,6 +851,9 @@
     - tue
     - wed
     - thu
+    - fri
+    - sat
+    - sun
   - condition: state
     entity_id: input_boolean.irrigation_winter_mode
     state: 'off'

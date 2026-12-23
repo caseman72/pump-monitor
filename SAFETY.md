@@ -239,7 +239,8 @@ The pump restarts only by hand (latching starter).
   **[decided]**. Casey only closes C2; the controller takes it from there.
 - **Field A**: 3 h runs. It always pools; the gap lets it settle
   **[decided]**. Never two neighbouring A lines in a row (A1 → A2 is bad).
-- **Field B**: 4 h runs **[decided]**. B1 7 × #12, B2 8 × #10, B3 7 × #12,
+- **Field B**: ~~4 h runs~~ the same Run Duration as Field A, so all seven
+  lines get equal hours, and three runs per block **[decided 12-23]**. B1 7 × #12, B2 8 × #10, B3 7 × #12,
   ~76-80 GPM each (field-b as-built). B2's heads sit over the septic
   drainfield.
 - Falcons put down ~2× the water of the old impacts, so the same water

@@ -539,7 +539,7 @@ def field_setup(field, n)
        'row' => { 'entity' => "input_number.#{k}_gpm", 'name' => 'Total GPM' } }] +
       # A/B open on the Auto Line Timer: each line its own run hours, and its
       # Friday walk-through minutes (12-16). Field C is moved by hand: neither.
-      (field == 'C' ? [] : [{ 'entity' => "input_number.#{k}_run_hours", 'name' => 'Run Duration' },
+      (field == 'C' ? [] : [{ 'entity' => "input_number.#{k}_run_minutes", 'name' => 'Run Duration' },
                             { 'entity' => "input_number.#{k}_walk_minutes", 'name' => 'Friday walk' }])
   end
   { 'type' => 'grid', 'cards' => [heading("Field #{field}", 'mdi:cog'), { 'type' => 'entities', 'entities' => rows, 'state_color' => true }] }
@@ -558,6 +558,7 @@ schedule_setup = {
     heading('Rotation & schedule', 'mdi:calendar-sync'),
     { 'type' => 'entities', 'entities' => [
       { 'entity' => 'input_datetime.irrigation_change_time', 'name' => 'Change time (the day turns)' },
+      { 'entity' => 'input_select.irrigation_double_ab', 'name' => 'Double A&B run' },
       { 'entity' => 'input_select.irrigation_next_c_line', 'name' => 'Next C line (pointer)' },
       # One Next A/B row (Casey 12-17): the walk pointer Mon-Thu (Auto Lines
       # off: Friday starts with the walk) and while walk lines are left, then
@@ -577,7 +578,7 @@ schedule_setup = {
       { 'entity' => 'input_boolean.irrigation_winter_mode', 'name' => 'Winter mode' },
       { 'entity' => 'switch.pump_monitor_auto_lines', 'name' => 'Auto Lines (Pump Monitor)' }
     ] },
-    { 'type' => 'markdown', 'content' => "**Week:** Mon–Thu Field C by hand (Manual) · Fri–Sun Fields A, B on solenoids (Auto). At the change time ({{ today_at(states('input_datetime.irrigation_change_time')).strftime('%-I:%M %p') }}): Mon → Manual, Fri → Auto, Tue–Thu → swap reminder.\n\n**Friday walk-through:** at the change time every Ready A/B line is counted; each opens for its *Friday walk* minutes, in the walk order, then the full *Run Duration* runs start in the run order. Set *Walk-through lines left* to 0 to skip the rest.\n\n**Rotation** follows the orders set here; Skip / Error lines are passed over. Tap a line tile for Ready / Skip / Error; hold it to open/close the line by hand.\n\n**Wrong C line marked?** Press *C swapped* until the right line shows: with no swap dip since the run began, the run (time and water) moves with it." }
+    { 'type' => 'markdown', 'content' => "**Week:** Mon–Thu Field C by hand (Manual) · Fri–Sun Fields A, B on solenoids (Auto). At the change time ({{ today_at(states('input_datetime.irrigation_change_time')).strftime('%-I:%M %p') }}): Mon → Manual, Fri → Auto, Tue–Thu → swap reminder.\n\n**A&B block:** the walk, then three full runs per line, then the CVs carry the pump until the next change.\n\n**Double A&B run:** pick *Next Monday* before that Monday. Mon–Wed is a second A&B block, Thu–Sun is Field C by hand (one line a day), then the normal week. It goes back to Off by itself.\n\n**Friday walk-through:** at the change time every Ready A/B line is counted; each opens for its *Friday walk* minutes, in the walk order, then the full *Run Duration* runs start in the run order. Set *Walk-through lines left* to 0 to skip the rest.\n\n**Rotation** follows the orders set here; Skip / Error lines are passed over. Tap a line tile for Ready / Skip / Error; hold it to open/close the line by hand.\n\n**Wrong C line marked?** Press *C swapped* until the right line shows: with no swap dip since the run began, the run (time and water) moves with it." }
   ]
 }
 
